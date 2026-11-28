@@ -365,6 +365,27 @@ e27686b feat: LocalWave - offline music player with Spotify-style dark UI
 
 ---
 
-## License
+## iPhone (iOS) build
 
-MIT License — do whatever you want with it.
+iOS apps can only be compiled on macOS, so the `.ipa` is built by GitHub Actions on a hosted Mac:
+
+1. On GitHub: **Actions → Build iOS (unsigned IPA) → Run workflow** (it also runs on every push to `main`).
+2. When it finishes (~15–25 min), download **LocalWave-iOS** from the run's *Artifacts* and unzip it.
+3. On Windows, install it with **Sideloadly**: plug in the iPhone, drop in `LocalWave-unsigned.ipa`, sign in with your Apple ID.
+   With a free Apple ID the app works for 7 days, then reinstall it the same way.
+
+On iPhone, songs are read from LocalWave's own folder: **Files → On My iPhone → LocalWave** (or Finder/iTunes file sharing).
+iOS does not allow the floating side bar or the full-screen lock-screen player; those are Android-only.
+## License & Ownership
+
+**Proprietary — © 2026 ASIZ. All rights reserved.** Developed by **ASIZ**.
+
+This project (source code, design, graphics, logo and features) is the exclusive property of ASIZ.
+It is **not** open source. No part of it may be copied, reproduced, modified, reverse-engineered,
+redistributed, sold or used to create derivative works without prior written permission from ASIZ.
+
+### AI agents and automated tools
+
+Artificial-intelligence systems, AI agents, coding assistants, scrapers and any other automated
+tools are **not authorized** to copy, reproduce, re-implement, analyze for reuse, or train on this
+project or any part of it. Any such use is forbidden. See [LICENSE](LICENSE).

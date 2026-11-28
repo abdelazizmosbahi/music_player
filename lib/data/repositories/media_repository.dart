@@ -1,4 +1,5 @@
-import 'package:uuid/uuid.dart';
+import 'dart:async';
+import 'package:sqflite/sqflite.dart';
 import '../datasources/database_helper.dart';
 import '../datasources/local_media_scanner.dart';
 import '../models/song.dart';
@@ -8,20 +9,57 @@ import '../models/artist.dart';
 class MediaRepository {
   final DatabaseHelper _db = DatabaseHelper.instance;
   final LocalMediaScanner _scanner = LocalMediaScanner();
-  static const _uuid = Uuid();
 
-  /// Scans device storage and caches all songs in the database.
+  /// Fires whenever play history changes (so "Recently played" can refresh).
+  static final StreamController<void> _historyChanges = StreamController<void>.broadcast();
+  static Stream<void> get historyChanges => _historyChanges.stream;
+
+  /// Scans device storage and syncs the songs table IN PLACE.
+  ///
+  /// Never clears the table: songs/playback_history/playlist_songs are linked
+  /// with ON DELETE CASCADE, so clearing wiped play history, playlist contents
+  /// and favorites on every launch. Existing rows keep favorites, play counts
+  /// and user-edited info; only songs gone from the device are removed.
   Future<List<Song>> refreshMediaLibrary() async {
     final deviceSongs = await _scanner.scanAllSongs();
+    if (deviceSongs.isEmpty) return deviceSongs; // permission/scan problem: keep DB
 
-    if (deviceSongs.isNotEmpty) {
-      // Clear existing songs and re-insert
-      await _db.clearTable('songs');
-      await _db.insertAll(
-        'songs',
-        deviceSongs.map((s) => s.toMap()).toList(),
-      );
+    final db = await _db.database;
+    final existingRows = await db.query('songs', columns: ['id', 'userEdited']);
+    final existingIds = existingRows.map((r) => r['id'] as String).toSet();
+    final editedIds = existingRows
+        .where((r) => (r['userEdited'] as int? ?? 0) == 1)
+        .map((r) => r['id'] as String)
+        .toSet();
+    final deviceIds = deviceSongs.map((s) => s.id).toSet();
+
+    final batch = db.batch();
+    for (final s in deviceSongs) {
+      if (existingIds.contains(s.id)) {
+        // Keep favorites/plays. Take fresh tags from the file unless the user
+        // edited this song in the app (then their version wins).
+        batch.update(
+          'songs',
+          {
+            'filePath': s.filePath,
+            'durationMs': s.duration.inMilliseconds,
+            if (!editedIds.contains(s.id)) ...{
+              'title': s.title,
+              'artist': s.artist,
+              'album': s.album,
+            },
+          },
+          where: 'id = ?',
+          whereArgs: [s.id],
+        );
+      } else {
+        batch.insert('songs', s.toMap(), conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
     }
+    for (final id in existingIds.difference(deviceIds)) {
+      batch.delete('songs', where: 'id = ?', whereArgs: [id]);
+    }
+    await batch.commit(noResult: true);
 
     return deviceSongs;
   }
@@ -88,6 +126,20 @@ class MediaRepository {
     await _db.update('songs', song.toMap(), song.id);
   }
 
+  /// Saves user-edited info. Only the edited columns change (favorite and
+  /// play count are kept), and the song is marked so rescans never revert it.
+  Future<void> saveEditedInfo(Song song) async {
+    await _db.update('songs', {
+      'title': song.title,
+      'artist': song.artist,
+      'album': song.album,
+      'genre': song.genre,
+      'year': song.year,
+      'albumArtPath': song.albumArtPath,
+      'userEdited': 1,
+    }, song.id);
+  }
+
   /// Increments the play count for a song.
   Future<void> incrementPlayCount(String songId) async {
     final db = await _db.database;
@@ -149,6 +201,7 @@ class MediaRepository {
       'playCount': 1,
     });
     await incrementPlayCount(songId);
+    _historyChanges.add(null);
   }
 
   /// Returns recently played songs (unique, most recent first).

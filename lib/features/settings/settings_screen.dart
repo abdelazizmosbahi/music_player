@@ -1,9 +1,16 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/constants.dart';
 import '../../providers/media_provider.dart';
+import '../../services/lyrics_service.dart';
+import '../player_theme/player_theme.dart';
+import '../../services/lyrics_settings.dart';
+import '../../main.dart' show audioInitError;
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -13,7 +20,8 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  double _crossfadeDuration = AppConstants.crossfadeDuration.inSeconds.toDouble();
+  late double _crossfadeDuration =
+      ref.read(audioServiceProvider).crossfadeSeconds.toDouble();
   bool _gaplessPlayback = true;
 
   @override
@@ -31,13 +39,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _buildSectionHeader('Playback'),
           _buildSliderTile(
             title: 'Crossfade',
-            subtitle: '${_crossfadeDuration.toInt()} seconds',
+            subtitle: _crossfadeDuration < 1
+                ? 'Off'
+                : '${_crossfadeDuration.toInt()} seconds of overlap between songs',
             value: _crossfadeDuration,
             min: 0,
             max: 12,
             divisions: 12,
             onChanged: (value) {
               setState(() => _crossfadeDuration = value);
+              ref.read(audioServiceProvider).crossfadeSeconds = value.round();
+            },
+            onChangeEnd: (value) async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setInt(AppConstants.keyCrossfadeDuration, value.round());
             },
           ),
           _buildSwitchTile(
@@ -48,6 +63,42 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               setState(() => _gaplessPlayback = value);
             },
           ),
+
+          if (audioInitError != null)
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.error.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                'Background playback service failed to start, so there is no '
+                'notification / lock-screen player:\n$audioInitError',
+                style: AppTextStyles.bodySmall.copyWith(color: AppColors.error),
+              ),
+            ),
+
+          if (Platform.isAndroid)
+          FutureBuilder<bool>(
+            future: Permission.ignoreBatteryOptimizations.isGranted,
+            builder: (context, snap) {
+              if (snap.data ?? true) return const SizedBox.shrink();
+              return _buildActionTile(
+                title: 'Keep playing in the background',
+                subtitle: 'Stop battery saver from closing LocalWave while music plays',
+                icon: Icons.battery_charging_full_rounded,
+                onTap: () async {
+                  await Permission.ignoreBatteryOptimizations.request();
+                  if (mounted) setState(() {});
+                },
+              );
+            },
+          ),
+
+          // Lyrics Section
+          _buildSectionHeader('Lyrics'),
+          ..._buildLyricsSettings(),
 
           // Library Section
           _buildSectionHeader('Library'),
@@ -91,12 +142,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           // Appearance Section
           _buildSectionHeader('Appearance'),
           _buildAccentColorPicker(),
+          _buildPlayerThemePicker(),
 
           // About Section
           _buildSectionHeader('About'),
           _buildInfoTile(
             title: 'Version',
             value: AppConstants.appVersion,
+          ),
+          _buildInfoTile(
+            title: 'Developed by',
+            value: 'ASIZ',
+          ),
+          _buildActionTile(
+            title: 'Copyright & legal notice',
+            subtitle: '© ASIZ. All rights reserved.',
+            icon: Icons.gavel_rounded,
+            onTap: _showLegalNotice,
           ),
           _buildActionTile(
             title: 'Open Source Licenses',
@@ -106,6 +168,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               context: context,
               applicationName: AppConstants.appName,
               applicationVersion: AppConstants.appVersion,
+              applicationLegalese: AppConstants.legalNotice,
             ),
           ),
           _buildActionTile(
@@ -114,6 +177,198 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             icon: Icons.shield_rounded,
             onTap: () {},
           ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildLyricsSettings() {
+    final s = ref.watch(lyricsSettingsProvider);
+    final n = ref.read(lyricsSettingsProvider.notifier);
+    return [
+      _buildSwitchTile(
+        title: 'Find lyrics automatically',
+        subtitle: 'Search lrclib.net when a song has no lyrics (needs internet)',
+        value: s.autoFetch,
+        onChanged: (v) => n.update(s.copyWith(autoFetch: v)),
+      ),
+      _buildSwitchTile(
+        title: 'Save found lyrics into song file',
+        subtitle: 'Kept in the music file, so they survive reinstalling the app',
+        value: s.autoSaveToFile,
+        onChanged: (v) => n.update(s.copyWith(autoSaveToFile: v)),
+      ),
+      _buildSwitchTile(
+        title: 'Auto-sync lyrics',
+        subtitle: 'Times plain lyrics by listening to the song on your phone, so they match '
+            'your exact version. Downloads a ~140 MB engine once; takes a minute or two per song.',
+        value: s.autoSync,
+        onChanged: (v) => n.update(s.copyWith(autoSync: v)),
+      ),
+      _buildSwitchTile(
+        title: 'Lyrics in notification & lock screen',
+        subtitle: 'Shows the current line in place of the artist name',
+        value: s.notificationLyrics,
+        onChanged: (v) => n.update(s.copyWith(notificationLyrics: v)),
+      ),
+      if (Platform.isAndroid)
+      _buildSwitchTile(
+        title: 'Floating player (side bar)',
+        subtitle: 'A slim bar on the side of the screen while music plays. Tap: it expands into a '
+            'spinning record with the song and artist; tap again to collapse. Long-press opens '
+            'LocalWave. Drag to move, drop on ✕ to hide.',
+        value: s.floatingBubble,
+        onChanged: (v) async {
+          await n.update(s.copyWith(floatingBubble: v));
+          if (v && !await Permission.systemAlertWindow.isGranted) {
+            await Permission.systemAlertWindow.request();
+            if (mounted) setState(() {});
+          }
+        },
+      ),
+      if (Platform.isAndroid)
+      _buildSwitchTile(
+        title: 'Full-screen player on lock screen',
+        subtitle: 'When you lock the phone while music plays, show the song and synced lyrics full screen',
+        value: s.lockScreenPlayer,
+        onChanged: (v) async {
+          await n.update(s.copyWith(lockScreenPlayer: v));
+          if (v && !await Permission.systemAlertWindow.isGranted) {
+            await Permission.systemAlertWindow.request();
+            if (mounted) setState(() {});
+          }
+        },
+      ),
+      if (Platform.isAndroid && (s.lockScreenPlayer || s.floatingBubble))
+        FutureBuilder<bool>(
+          future: Permission.systemAlertWindow.isGranted,
+          builder: (context, snap) {
+            final granted = snap.data ?? true;
+            if (granted) return const SizedBox.shrink();
+            return _buildActionTile(
+              title: 'Allow "Display over other apps"',
+              subtitle: 'Needed for the vinyl bubble and for the lock-screen player to appear over other apps',
+              icon: Icons.layers_rounded,
+              onTap: () async {
+                await Permission.systemAlertWindow.request();
+                if (mounted) setState(() {});
+              },
+            );
+          },
+        ),
+      _buildSwitchTile(
+        title: 'Keep screen on in lyrics',
+        subtitle: 'Screen won\'t turn off while the lyrics screen is open',
+        value: s.keepScreenOn,
+        onChanged: (v) => n.update(s.copyWith(keepScreenOn: v)),
+      ),
+      if (Platform.isAndroid)
+      FutureBuilder<bool>(
+        future: LyricsService.instance.hasFileWriteAccess(),
+        builder: (context, snap) {
+          final granted = snap.data ?? false;
+          return _buildActionTile(
+            title: granted ? 'Music file access: allowed' : 'Allow editing music files',
+            subtitle: granted
+                ? 'Lyrics are written into your songs\' metadata'
+                : 'Required to save lyrics inside the song files ("All files access")',
+            icon: granted ? Icons.check_circle_rounded : Icons.lock_open_rounded,
+            onTap: () async {
+              await LyricsService.instance.requestFileWriteAccess();
+              if (mounted) setState(() {});
+            },
+          );
+        },
+      ),
+    ];
+  }
+
+  Widget _buildPlayerThemePicker() {
+    final current = ref.watch(playerThemeProvider);
+    Widget swatch(PlayerTheme t) {
+      final Decoration d = switch (t) {
+        PlayerTheme.coverColor => const BoxDecoration(
+            gradient: LinearGradient(colors: [Color(0xFF8E3B5C), Color(0xFF2B1220)])),
+        PlayerTheme.blurredCover => const BoxDecoration(
+            gradient: RadialGradient(colors: [Color(0xFF6A7BA2), Color(0xFF1B1F2B)])),
+        PlayerTheme.gradient => const BoxDecoration(
+            gradient: LinearGradient(colors: [Color(0xFF2E7D6B), Color(0xFF3A1F5D)])),
+        PlayerTheme.dark => const BoxDecoration(color: AppColors.background),
+        PlayerTheme.amoled => const BoxDecoration(color: Colors.black),
+      };
+      return Container(
+        width: 44,
+        height: 64,
+        decoration: (d as BoxDecoration).copyWith(
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: t == current ? AppColors.accent : AppColors.border,
+            width: t == current ? 2 : 1,
+          ),
+        ),
+        child: const Icon(Icons.music_note_rounded, color: Colors.white54, size: 18),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Player theme', style: AppTextStyles.bodyLarge),
+          const SizedBox(height: 2),
+          Text('Background of Now Playing, lyrics and the lock-screen player',
+              style: AppTextStyles.bodySmallSecondary),
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final t in PlayerTheme.values)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: GestureDetector(
+                      onTap: () => ref.read(playerThemeProvider.notifier).set(t),
+                      child: Column(
+                        children: [
+                          swatch(t),
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            width: 64,
+                            child: Text(
+                              t.label,
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              style: AppTextStyles.labelSmall.copyWith(
+                                color: t == current ? AppColors.accent : AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(current.description, style: AppTextStyles.bodySmallSecondary),
+        ],
+      ),
+    );
+  }
+
+  void _showLegalNotice() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.card,
+        title: const Text('Copyright & legal notice'),
+        content: SingleChildScrollView(
+          child: Text(AppConstants.legalNotice, style: AppTextStyles.bodyMedium),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
         ],
       ),
     );
@@ -158,6 +413,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     required double max,
     int? divisions,
     required ValueChanged<double> onChanged,
+    ValueChanged<double>? onChangeEnd,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -177,6 +433,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             max: max,
             divisions: divisions,
             onChanged: onChanged,
+            onChangeEnd: onChangeEnd,
           ),
         ],
       ),

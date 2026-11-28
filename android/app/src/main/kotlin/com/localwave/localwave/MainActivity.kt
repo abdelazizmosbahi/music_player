@@ -1,0 +1,327 @@
+package com.localwave.localwave
+
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.MediaScannerConnection
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.WindowManager
+import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodChannel
+import org.jaudiotagger.audio.AudioFileIO
+import org.jaudiotagger.tag.FieldKey
+import org.jaudiotagger.tag.TagOptionSingleton
+import org.jaudiotagger.tag.images.ArtworkFactory
+import java.io.File
+import java.lang.ref.WeakReference
+import java.util.concurrent.Executors
+import java.util.logging.Level
+import java.util.logging.Logger
+
+/**
+ * App-wide watcher for the full-screen lock-screen player. Lives as long as
+ * the process (kept alive by the playback service), so it keeps working after
+ * the app is swiped away and the activity is destroyed.
+ */
+object LockScreenWatcher {
+    const val EXTRA_LOCK_PLAYER = "lockPlayer"
+
+    var armed = false            // music playing + setting on (set from Dart)
+    var showing = false
+    var launchedFromBackground = false
+    var channel: MethodChannel? = null
+    var activity: WeakReference<MainActivity>? = null
+    private var registered = false
+
+    fun register(context: Context) {
+        if (registered) return
+        registered = true
+        val app = context.applicationContext
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_OFF -> if (armed) show(app)
+                    Intent.ACTION_USER_PRESENT -> if (showing) {
+                        channel?.invokeMethod("hideLockPlayer", null)
+                        finish()
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            app.registerReceiver(receiver, filter)
+        }
+    }
+
+    /** Screen went off while music plays: put the player on top of the keyguard. */
+    fun show(app: Context) {
+        if (showing) return
+        val act = activity?.get()
+        val inForeground = act?.isInForeground == true
+        showing = true
+        launchedFromBackground = !inForeground
+        act?.applyShowWhenLocked(true)
+        if (!inForeground) {
+            // Brings back (or re-creates) the activity over the lock screen.
+            // Needs "Display over other apps" to start from the background.
+            try {
+                app.startActivity(
+                    Intent(app, MainActivity::class.java)
+                        .addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        )
+                        .putExtra(EXTRA_LOCK_PLAYER, true)
+                )
+            } catch (_: Exception) {}
+        }
+        channel?.invokeMethod("showLockPlayer", null)
+    }
+
+    /** Unlocked or closed: stop showing over the keyguard, return to previous app. */
+    fun finish() {
+        if (!showing) return
+        showing = false
+        val act = activity?.get()
+        act?.applyShowWhenLocked(false)
+        if (launchedFromBackground) act?.moveTaskToBack(true)
+    }
+}
+
+/**
+ * Must extend AudioServiceActivity (not FlutterActivity), otherwise
+ * AudioService.init() fails and no media notification is ever shown.
+ */
+class MainActivity : AudioServiceActivity() {
+
+    private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private var channel: MethodChannel? = null
+    var isInForeground = false
+        private set
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        LockScreenWatcher.register(this)
+        LockScreenWatcher.activity = WeakReference(this)
+        handleLockIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLockIntent(intent)
+    }
+
+    private fun handleLockIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(LockScreenWatcher.EXTRA_LOCK_PLAYER, false) == true &&
+            LockScreenWatcher.showing
+        ) {
+            applyShowWhenLocked(true)
+        }
+    }
+
+    override fun onDestroy() {
+        if (LockScreenWatcher.activity?.get() === this) LockScreenWatcher.activity = null
+        super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isInForeground = true
+        VinylBubble.setAppInForeground(true)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        isInForeground = false
+        VinylBubble.setAppInForeground(false)
+    }
+
+    fun applyShowWhenLocked(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(enabled)
+        } else {
+            @Suppress("DEPRECATION")
+            if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        }
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+
+        Logger.getLogger("org.jaudiotagger").level = Level.OFF
+        TagOptionSingleton.getInstance().isAndroid = true
+
+        val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "localwave/native")
+        channel = ch
+        LockScreenWatcher.channel = ch
+        VinylBubble.channel = ch
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "localwave/visualizer")
+            .setStreamHandler(AudioVisualizer)
+        if (LockScreenWatcher.showing) ch.invokeMethod("showLockPlayer", null)
+
+        ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setLockPlayerArmed" -> {
+                        LockScreenWatcher.armed = call.argument<Boolean>("armed") ?: false
+                        result.success(null)
+                    }
+
+                    "dismissKeyguard" -> {
+                        val km = getSystemService(KeyguardManager::class.java)
+                        if (km != null && km.isKeyguardLocked) {
+                            // USER_PRESENT fires once unlocked → hideLockPlayer
+                            km.requestDismissKeyguard(this, null)
+                        } else {
+                            channel?.invokeMethod("hideLockPlayer", null)
+                            LockScreenWatcher.finish()
+                        }
+                        result.success(null)
+                    }
+
+                    "closeLockPlayer" -> {
+                        LockScreenWatcher.finish()
+                        result.success(null)
+                    }
+
+                    "writeTags" -> {
+                        val path = call.argument<String>("path")
+                        if (path == null) { result.error("BAD_ARGS", "Missing path", null); return@setMethodCallHandler }
+                        val fields = mapOf(
+                            FieldKey.TITLE to call.argument<String>("title"),
+                            FieldKey.ARTIST to call.argument<String>("artist"),
+                            FieldKey.ALBUM to call.argument<String>("album"),
+                            FieldKey.GENRE to call.argument<String>("genre"),
+                            FieldKey.YEAR to call.argument<String>("year"),
+                        )
+                        val artPath = call.argument<String>("artPath")
+                        io.execute {
+                            try {
+                                val file = File(path)
+                                if (!file.canWrite()) throw SecurityException("Can't write to this file")
+                                val audio = AudioFileIO.read(file)
+                                val tag = audio.tagOrCreateAndSetDefault
+                                for ((key, value) in fields) {
+                                    if (value == null) continue          // not edited
+                                    if (value.isBlank()) tag.deleteField(key) else tag.setField(key, value)
+                                }
+                                if (!artPath.isNullOrBlank()) {
+                                    val art = ArtworkFactory.createArtworkFromFile(File(artPath))
+                                    tag.deleteArtworkField()
+                                    tag.setField(art)
+                                }
+                                audio.commit()
+                                // Refresh Android's media index so every app sees the new info.
+                                MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
+                                main.post { result.success(true) }
+                            } catch (e: Throwable) {
+                                val msg = e.message ?: e.javaClass.simpleName
+                                main.post { result.error("WRITE_FAILED", msg, null) }
+                            }
+                        }
+                    }
+
+                    "visualizerStart" -> {
+                        result.success(AudioVisualizer.start(call.argument<Int>("session") ?: 0))
+                    }
+
+                    "visualizerStop" -> {
+                        AudioVisualizer.stop()
+                        result.success(null)
+                    }
+
+                    // ─── Floating vinyl bubble ─────────────────────
+                    "bubbleUpdate" -> {
+                        VinylBubble.update(
+                            applicationContext,
+                            call.argument<String>("title") ?: "",
+                            call.argument<String>("artist") ?: "",
+                            call.argument<Boolean>("playing") ?: false,
+                            call.argument<ByteArray>("art"),
+                        )
+                        if (call.argument<Boolean>("clearArt") == true) VinylBubble.clearArt()
+                        result.success(VinylBubble.canShow(applicationContext))
+                    }
+
+                    "bubblePlaying" -> {
+                        VinylBubble.setPlaying(call.argument<Boolean>("playing") ?: false)
+                        result.success(null)
+                    }
+
+                    "bubbleHide" -> {
+                        VinylBubble.hide()
+                        result.success(null)
+                    }
+
+                    "readLyrics" -> {
+                        val path = call.argument<String>("path")
+                        if (path == null) { result.success(null); return@setMethodCallHandler }
+                        io.execute {
+                            val lyrics = try {
+                                AudioFileIO.read(File(path)).tag?.getFirst(FieldKey.LYRICS)
+                            } catch (e: Throwable) {
+                                null
+                            }
+                            main.post { result.success(if (lyrics.isNullOrBlank()) null else lyrics) }
+                        }
+                    }
+
+                    "writeLyrics" -> {
+                        val path = call.argument<String>("path")
+                        val lyrics = call.argument<String>("lyrics") ?: ""
+                        if (path == null) { result.error("BAD_ARGS", "Missing path", null); return@setMethodCallHandler }
+                        io.execute {
+                            try {
+                                val file = File(path)
+                                if (!file.canWrite()) throw SecurityException("Can't write to this file")
+                                val audio = AudioFileIO.read(file)
+                                val tag = audio.tagOrCreateAndSetDefault
+                                if (lyrics.isBlank()) {
+                                    tag.deleteField(FieldKey.LYRICS)
+                                } else {
+                                    tag.setField(FieldKey.LYRICS, lyrics)
+                                }
+                                audio.commit()
+                                MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
+                                main.post { result.success(true) }
+                            } catch (e: Throwable) {
+                                val msg = e.message ?: e.javaClass.simpleName
+                                main.post { result.error("WRITE_FAILED", msg, null) }
+                            }
+                        }
+                    }
+
+                    "setShowWhenLocked" -> {
+                        applyShowWhenLocked(call.argument<Boolean>("enabled") ?: false)
+                        result.success(null)
+                    }
+
+                    "setKeepScreenOn" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        result.success(null)
+                    }
+
+                    "sdkInt" -> result.success(Build.VERSION.SDK_INT)
+
+                    else -> result.notImplemented()
+                }
+            }
+    }
+}

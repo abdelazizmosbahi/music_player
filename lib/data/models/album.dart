@@ -57,26 +57,70 @@ class Album {
     );
   }
 
-  /// Groups a list of songs into albums.
+  static bool _isUnknown(String s) {
+    final l = s.trim().toLowerCase();
+    return l.isEmpty || l == '<unknown>' || l.startsWith('unknown');
+  }
+
+  /// Track number from a "08. Title" / "08 - Title" style filename (999 if none).
+  static int _trackNo(Song s) {
+    final name = s.filePath.split(RegExp(r'[\\/]')).last;
+    final m = RegExp(r'^(\d{1,3})[\s.\-_]').firstMatch(name);
+    return m != null ? int.parse(m[1]!) : 999;
+  }
+
+  /// Main artist ("Justin Bieber, Future" → "Justin Bieber").
+  static String _mainArtist(String a) =>
+      a.split(RegExp(r'\s*(,|&|;| x | feat\.? | ft\.? )\s*', caseSensitive: false)).first.trim();
+
+  /// Groups songs into albums by album NAME (not album+artist, which split
+  /// albums with featured artists into many fake albums).
   static List<Album> fromSongs(List<Song> songs) {
     final map = <String, List<Song>>{};
     for (final song in songs) {
-      final key = '${song.album}|${song.artist}';
+      final key = _isUnknown(song.album) ? '\u0000unknown' : song.album.trim().toLowerCase();
       map.putIfAbsent(key, () => []).add(song);
     }
 
-    return map.entries.map((entry) {
-      final songsList = entry.value;
-      final first = songsList.first;
+    final albums = map.entries.map((entry) {
+      final list = [...entry.value]
+        ..sort((a, b) {
+          final t = _trackNo(a).compareTo(_trackNo(b));
+          return t != 0 ? t : a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        });
+      final unknown = entry.key == '\u0000unknown';
+
+      // Album artist = most common main artist; "Various Artists" if mixed.
+      final counts = <String, int>{};
+      for (final s in list) {
+        if (_isUnknown(s.artist)) continue;
+        final a = _mainArtist(s.artist);
+        counts[a] = (counts[a] ?? 0) + 1;
+      }
+      var artist = 'Unknown Artist';
+      if (counts.isNotEmpty) {
+        final top = counts.entries.reduce((a, b) => a.value >= b.value ? a : b);
+        artist = top.value * 2 >= list.length ? top.key : 'Various Artists';
+      }
+
+      // Cover: prefer a song with a custom cover, else the first track.
+      final withArt = list.where((s) => s.albumArtPath != null).toList();
       return Album(
-        id: first.album.isNotEmpty ? first.album.hashCode.toString() : 'unknown',
-        title: first.album.isNotEmpty ? first.album : 'Unknown Album',
-        artist: first.artist,
-        albumArtPath: first.albumArtPath,
-        songs: songsList,
+        id: unknown ? 'unknown' : entry.key.hashCode.toString(),
+        title: unknown ? 'Unknown Album' : list.first.album.trim(),
+        artist: artist,
+        albumArtPath: withArt.isNotEmpty ? withArt.first.albumArtPath : null,
+        songs: list,
       );
-    }).toList()
-      ..sort((a, b) => a.title.compareTo(b.title));
+    }).toList();
+
+    albums.sort((a, b) {
+      // Unknown Album last, otherwise alphabetical.
+      if (a.id == 'unknown') return 1;
+      if (b.id == 'unknown') return -1;
+      return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    });
+    return albums;
   }
 
   @override

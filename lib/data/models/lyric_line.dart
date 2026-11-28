@@ -10,13 +10,16 @@ class LyricLine {
   /// Returns the timestamp in total milliseconds.
   int get timestampMs => timestamp.inMilliseconds;
 
-  /// Returns the formatted timestamp as "[MM:SS.xx]".
+  /// Returns the formatted timestamp as "[mm:ss.xx]".
   String get formattedTimestamp {
     final mins = timestamp.inMinutes;
     final secs = timestamp.inSeconds.remainder(60);
-    final ms = timestamp.inMilliseconds.remainder(1000);
-    return '[$mins:${secs.toString().padLeft(2, '0')}.${(ms ~/ 10).toString().padLeft(2, '0')}]';
+    final cs = (timestamp.inMilliseconds.remainder(1000) ~/ 10);
+    return '[${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}.${cs.toString().padLeft(2, '0')}]';
   }
+
+  LyricLine copyWith({Duration? timestamp, String? text}) =>
+      LyricLine(timestamp: timestamp ?? this.timestamp, text: text ?? this.text);
 
   @override
   String toString() => '$formattedTimestamp $text';

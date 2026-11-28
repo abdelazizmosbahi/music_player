@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../providers/media_provider.dart';
-import '../../../shared_widgets/album_art_placeholder.dart';
+import '../../../shared_widgets/album_art_display.dart';
 import '../album_detail_screen.dart';
 
 class AlbumsTab extends ConsumerWidget {
@@ -31,7 +31,7 @@ class AlbumsTab extends ConsumerWidget {
         return GridView.builder(
           padding: const EdgeInsets.all(16),
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2, childAspectRatio: 0.85,
+            crossAxisCount: 2, childAspectRatio: 0.74,
             mainAxisSpacing: 16, crossAxisSpacing: 16,
           ),
           itemCount: albums.length,
@@ -46,18 +46,26 @@ class AlbumsTab extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: AlbumArtPlaceholder(
+                  // Square cover filling the tile width, taken from the album's
+                  // first track (or a custom cover if one was set).
+                  LayoutBuilder(
+                    builder: (context, box) => AlbumArtDisplay(
+                      key: ValueKey('album_${album.id}'),
+                      artPath: album.albumArtPath,
+                      songId: album.songs.isNotEmpty ? int.tryParse(album.songs.first.id) : null,
                       title: album.title,
-                      borderRadius: BorderRadius.circular(8),
-                      icon: Icons.album_rounded,
+                      size: box.maxWidth,
+                      borderRadius: 8,
+                      showShadow: false,
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Text(album.title, style: AppTextStyles.bodySmall,
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                  Text(album.artist, style: AppTextStyles.bodySmallSecondary,
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(album.title,
+                      style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text('${album.artist} · ${album.songCount} ${album.songCount == 1 ? 'song' : 'songs'}',
+                      style: AppTextStyles.bodySmallSecondary,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
                 ],
               ),
             );

@@ -10,6 +10,9 @@ import '../../shared_widgets/album_art_placeholder.dart';
 import '../../shared_widgets/song_tile.dart';
 import '../settings/settings_screen.dart';
 import '../sleep_timer/sleep_timer_screen.dart';
+import '../library/library_screen.dart' show libraryTabProvider;
+import '../main_navigation_shell.dart' show currentIndexProvider;
+import 'song_list_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -111,7 +114,6 @@ class HomeScreen extends ConsumerWidget {
                       return SongTile(
                         song: songs[index],
                         index: index,
-                        showIndex: true,
                         onTap: () {
                           ref.read(audioServiceProvider).playSong(
                             songs[index],
@@ -282,11 +284,37 @@ class _QuickActionsGrid extends ConsumerWidget {
         final (title, icon, color) = items[index];
         return GestureDetector(
           onTap: () {
+            final nav = Navigator.of(context);
             switch (index) {
+              case 0:
+                nav.push(MaterialPageRoute<void>(
+                  builder: (_) => SongListScreen(
+                    title: 'Liked Songs',
+                    icon: icon,
+                    color: color,
+                    load: (ref) => ref.read(favoritesRepositoryProvider).getFavoriteSongs(),
+                  ),
+                ));
+                break;
+              case 1:
+                nav.push(MaterialPageRoute<void>(
+                  builder: (_) => SongListScreen(
+                    title: 'Recently Added',
+                    icon: icon,
+                    color: color,
+                    load: (ref) => ref.read(mediaRepositoryProvider).getRecentlyAdded(limit: 100),
+                  ),
+                ));
+                break;
+              case 2: // Artists tab
+              case 3: // Albums tab
+              case 4: // Playlists tab
+                final tab = {2: 2, 3: 1, 4: 3}[index]!;
+                ref.read(libraryTabProvider.notifier).state = tab;
+                ref.read(currentIndexProvider.notifier).state = 2;
+                break;
               case 5:
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SleepTimerScreen()),
-                );
+                nav.push(MaterialPageRoute<void>(builder: (_) => const SleepTimerScreen()));
                 break;
             }
           },

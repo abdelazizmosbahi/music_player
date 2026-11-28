@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme/app_theme.dart';
 import 'features/main_navigation_shell.dart';
 import 'features/permission_gate.dart';
+import 'services/lock_screen_player_controller.dart';
 
 class LocalWaveApp extends ConsumerStatefulWidget {
   const LocalWaveApp({super.key});
@@ -27,6 +28,7 @@ class _LocalWaveAppState extends ConsumerState<LocalWaveApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'LocalWave',
+      navigatorKey: LockScreenPlayerController.navigatorKey,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
       home: _showSplash ? const _SplashScreen() : const PermissionGate(

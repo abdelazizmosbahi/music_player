@@ -44,7 +44,8 @@ class DatabaseHelper {
         isFavorite INTEGER NOT NULL DEFAULT 0,
         playCount INTEGER NOT NULL DEFAULT 0,
         genre TEXT NOT NULL DEFAULT '',
-        year INTEGER NOT NULL DEFAULT 0
+        year INTEGER NOT NULL DEFAULT 0,
+        userEdited INTEGER NOT NULL DEFAULT 0
       )
     ''');
 
@@ -114,6 +115,10 @@ class DatabaseHelper {
     if (oldVersion < 2) {
       await db.execute("ALTER TABLE songs ADD COLUMN genre TEXT NOT NULL DEFAULT ''");
       await db.execute('ALTER TABLE songs ADD COLUMN year INTEGER NOT NULL DEFAULT 0');
+    }
+    if (oldVersion < 3) {
+      // Songs whose info the user edited: a rescan must never overwrite them.
+      await db.execute('ALTER TABLE songs ADD COLUMN userEdited INTEGER NOT NULL DEFAULT 0');
     }
   }
 

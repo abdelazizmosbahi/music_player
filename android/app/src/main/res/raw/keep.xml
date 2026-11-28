@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release builds strip resources that are only looked up by name at runtime.
+     audio_service loads its notification button icons and our status-bar icon
+     that way, so without this the media notification crashes and never shows. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/audio_service_*,@drawable/notification_icon,@mipmap/ic_launcher" />

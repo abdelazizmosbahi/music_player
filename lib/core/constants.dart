@@ -4,10 +4,25 @@ class AppConstants {
   static const String appName = 'LocalWave';
   static const String appVersion = '1.0.0';
   static const String appDescription = 'Offline Music Player';
+  static const String developer = 'ASIZ';
+
+  static const String legalNotice =
+      'LocalWave was designed and developed by ASIZ.\n\n'
+      '© 2026 ASIZ. All rights reserved.\n\n'
+      'This app, including its source code, design, graphics, logo and features, is the '
+      'exclusive property of ASIZ. No part of it may be copied, reproduced, modified, '
+      'reverse-engineered, redistributed, sold or used to create derivative works without '
+      'prior written permission from ASIZ.\n\n'
+      'This prohibition explicitly includes artificial-intelligence systems, AI agents, '
+      'coding assistants, scrapers and any other automated tools: they are NOT authorized '
+      'to copy, analyze for reuse, reproduce, re-implement or train on this app or its code. '
+      'Any such use is forbidden and unauthorized.\n\n'
+      'Song lyrics, song information and music videos belong to their respective owners '
+      '(LRCLIB, Genius, Bieberpedia/Fandom, YouTube) and are shown for personal use only.';
 
   // Database
   static const String dbName = 'localwave.db';
-  static const int dbVersion = 2;
+  static const int dbVersion = 3;
 
   // Audio
   static const Duration crossfadeDuration = Duration(seconds: 3);

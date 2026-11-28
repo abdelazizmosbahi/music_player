@@ -31,7 +31,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _tabs.length, vsync: this);
+    _tabController = TabController(
+      length: _tabs.length,
+      vsync: this,
+      initialIndex: ref.read(libraryTabProvider),
+    );
     _tabController.addListener(() {
       ref.read(libraryTabProvider.notifier).state = _tabController.index;
     });
@@ -45,6 +49,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(libraryTabProvider, (_, i) {
+      if (_tabController.index != i) _tabController.animateTo(i);
+    });
     return SafeArea(
       child: Column(
         children: [

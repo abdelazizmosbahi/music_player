@@ -1,0 +1,46 @@
+# Builds an UNSIGNED iOS app (.ipa) on a GitHub-hosted Mac.
+# Download it from the run's "Artifacts", then install it on your iPhone from
+# Windows with Sideloadly (signs it with your Apple ID).
+name: Build iOS (unsigned IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'LICENSE']
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+
+      - name: Dependencies
+        run: flutter pub get
+
+      - name: Build (no code signing)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package .ipa
+        run: |
+          cd build/ios/iphoneos
+          mkdir -p Payload
+          cp -R Runner.app Payload/
+          zip -qry LocalWave-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LocalWave-iOS
+          path: build/ios/iphoneos/LocalWave-unsigned.ipa
+          retention-days: 14

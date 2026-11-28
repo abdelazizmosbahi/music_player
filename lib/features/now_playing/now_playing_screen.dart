@@ -1,5 +1,7 @@
+import '../../shared_widgets/marquee_text.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:file_picker/file_picker.dart';
@@ -8,8 +10,10 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/duration_formatter.dart';
 import '../../shared_widgets/album_art_display.dart';
-import '../../data/datasources/lyrics_parser.dart';
 import '../../data/models/lyric_line.dart';
+import '../../services/lyrics_service.dart';
+import '../../services/native_bridge.dart';
+import '../lyrics/lyrics_editor_screen.dart';
 import '../../providers/media_provider.dart';
 import '../../services/audio_handler.dart';
 import '../../services/lyrics_sync_service.dart';
@@ -17,6 +21,12 @@ import '../../data/models/song.dart';
 import '../../data/repositories/media_repository.dart';
 import '../lyrics/lyrics_screen.dart';
 import '../queue/queue_screen.dart';
+import '../player_theme/player_theme.dart';
+import '../../services/music_video_service.dart';
+import 'music_video.dart';
+import 'player_styles.dart';
+import 'song_story_overlay.dart';
+import 'up_next_card.dart';
 import '../sleep_timer/sleep_timer_screen.dart';
 
 // ─── Album Art + Lyrics Line (self-contained, no parent rebuild) ───
@@ -42,31 +52,55 @@ class _AlbumArtWithLyricsState extends ConsumerState<_AlbumArtWithLyrics> {
   @override
   Widget build(BuildContext context) {
     final lyricsAsync = ref.watch(currentSongLyricsProvider);
+    final videoId = ref.watch(musicVideoIdProvider(widget.song)).valueOrNull;
+    final showVideo = videoId != null && (ref.watch(musicVideoChoiceProvider(widget.song.id)) ?? false);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Expanded(
           child: Center(
-            child: KeyedSubtree(
+            child: showVideo
+                // Official YouTube player in place of the cover (nothing on top).
+                ? MusicVideoPlayer(
+                    key: ValueKey('mv_${widget.song.id}'),
+                    song: widget.song,
+                    videoId: videoId,
+                    width: MediaQuery.of(context).size.width - 32,
+                  )
+                : FittedBox(
+                    // Shrinks the cover if the chip + lyric line leave less room.
+                    fit: BoxFit.scaleDown,
+                    child: KeyedSubtree(
               key: ValueKey('art_${widget.song.id}'),
-              child: Hero(
-                tag: 'album_art_${widget.song.id}',
-                child: AlbumArtDisplay(
-                  songId: int.tryParse(widget.song.id),
-                  title: widget.song.title,
-                  size: widget.artSize,
-                  borderRadius: 20,
-                ),
+              child: Stack(
+                children: [
+                  Hero(
+                    tag: 'album_art_${widget.song.id}',
+                    child: PlayerArtwork(song: widget.song, size: widget.artSize),
+                  ),
+                  if (ref.watch(playerStyleProvider) == PlayerStyle.cover)
+                    Positioned.fill(
+                      child: SongStoryOverlay(song: widget.song),
+                    ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    child: UpNextCard(song: widget.song),
+                  ),
+                ],
               ),
             ),
+                  ),
           ),
         ),
+        MusicVideoChip(song: widget.song),
         lyricsAsync.when(
-          data: (lyrics) {
-            if (lyrics.isEmpty) return const SizedBox(height: 40);
+          data: (data) {
+            if (data.isEmpty) return const SizedBox(height: 40);
             return _CurrentLyricLine(
-              lyrics: lyrics,
+              lyrics: data.synced ? data.lines : const [],
               lyricsSync: _lyricsSync,
             );
           },
@@ -125,20 +159,29 @@ class _CurrentLyricLineState extends ConsumerState<_CurrentLyricLine> {
         ));
       },
       child: Container(
-        height: 44,
-        padding: const EdgeInsets.symmetric(horizontal: 32),
+        height: 72,
+        padding: const EdgeInsets.symmetric(horizontal: 24),
         alignment: Alignment.center,
-        child: Text(
-          text.isNotEmpty ? text : 'Tap for lyrics',
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: text.isNotEmpty
-                ? AppColors.textPrimary
-                : AppColors.textTertiary.withOpacity(0.5),
-            fontStyle: text.isEmpty ? FontStyle.italic : FontStyle.normal,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 250),
+          child: Text(
+            text.isNotEmpty ? text : 'Tap for lyrics',
+            key: ValueKey(text),
+            style: text.isNotEmpty
+                ? AppTextStyles.headingSmall.copyWith(
+                    color: AppColors.textPrimary,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    height: 1.3,
+                  )
+                : AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.textTertiary.withValues(alpha: 0.6),
+                    fontStyle: FontStyle.italic,
+                  ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
           ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
         ),
       ),
     );
@@ -176,8 +219,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     final position = positionAsync.valueOrNull ?? Duration.zero;
     final duration = durationAsync.valueOrNull ?? song.duration;
 
-    final bgColor = HSLColor.fromAHSL(1.0, (song.title.hashCode % 360).abs().toDouble(), 0.5, 0.2).toColor();
-
     final sliderPosition = _isDragging
         ? Duration(milliseconds: (_dragValue * duration.inMilliseconds).toInt())
         : position;
@@ -189,16 +230,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     final double artSize = MediaQuery.of(context).size.width * 0.65;
 
     return Scaffold(
-      body: AnimatedContainer(
-        duration: const Duration(milliseconds: 600),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [bgColor.withOpacity(0.5), AppColors.surfaceElevated, AppColors.background],
-            stops: const [0.0, 0.35, 0.7],
-          ),
-        ),
+      backgroundColor: Colors.black,
+      body: PlayerBackground(
+        song: currentSong,
         child: SafeArea(
           child: Column(
             children: [
@@ -246,9 +280,19 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               ],
             ),
           ),
-          IconButton(
-            onPressed: () => _showMoreOptions(song),
-            icon: const Icon(Icons.more_vert_rounded, size: 24),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Player style',
+                onPressed: () => showPlayerStylePicker(context, ref),
+                icon: Icon(ref.watch(playerStyleProvider).icon, size: 24),
+              ),
+              IconButton(
+                onPressed: () => _showMoreOptions(song),
+                icon: const Icon(Icons.more_vert_rounded, size: 24),
+              ),
+            ],
           ),
         ],
       ),
@@ -266,11 +310,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(song.title, style: AppTextStyles.nowPlayingTitle,
-                  maxLines: 1, overflow: TextOverflow.ellipsis),
+                // Long titles slide slowly instead of being cut with '…'.
+                MarqueeText(song.title, key: ValueKey('t_${song.id}'), style: AppTextStyles.nowPlayingTitle),
                 const SizedBox(height: 4),
-                Text(song.artist, style: AppTextStyles.nowPlayingArtist,
-                  maxLines: 1, overflow: TextOverflow.ellipsis),
+                MarqueeText(song.artist, key: ValueKey('a_${song.id}'), style: AppTextStyles.nowPlayingArtist),
               ],
             ),
           ),
@@ -548,9 +591,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     final yearController = TextEditingController(
       text: song.year > 0 ? song.year.toString() : '',
     );
-    final lyricsController = TextEditingController();
     String? pickedArtPath;
-    bool _lyricsLoaded = false;
 
     showModalBottomSheet(
       context: context,
@@ -558,20 +599,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       backgroundColor: Colors.transparent,
       builder: (_) => StatefulBuilder(
         builder: (context, setSheetState) {
-          // Load lyrics lazily
-          if (!_lyricsLoaded) {
-            _lyricsLoaded = true;
-            savedLyricsPath(song.id).then((path) async {
-              final file = File(path);
-              if (await file.exists()) {
-                final content = await file.readAsString();
-                if (content.isNotEmpty && lyricsController.text.isEmpty) {
-                  setSheetState(() => lyricsController.text = content);
-                }
-              }
-            });
-          }
-
           return Padding(
             padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
             child: Container(
@@ -665,26 +692,19 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                               ],
                             ),
                             const SizedBox(height: 16),
-                            Text('Lyrics', style: AppTextStyles.labelLarge.copyWith(
-                              color: AppColors.textSecondary)),
-                            const SizedBox(height: 8),
-                            TextField(
-                              controller: lyricsController,
-                              maxLines: 6,
-                              style: AppTextStyles.bodyMedium.copyWith(
-                                color: AppColors.textPrimary),
-                              decoration: InputDecoration(
-                                hintText: 'Paste lyrics (LRC or plain text)',
-                                hintStyle: AppTextStyles.bodyMediumSecondary.copyWith(
-                                  color: AppColors.textTertiary.withOpacity(0.6)),
-                                filled: true,
-                                fillColor: AppColors.surface,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                  borderSide: BorderSide.none,
-                                ),
-                                contentPadding: const EdgeInsets.all(12),
-                              ),
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.lyrics_rounded, color: AppColors.accent),
+                              title: const Text('Edit lyrics'),
+                              subtitle: const Text('Saved into the song file'),
+                              trailing: const Icon(Icons.chevron_right_rounded),
+                              onTap: () async {
+                                final data = await LyricsService.instance.getLyrics(song);
+                                if (!context.mounted) return;
+                                Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
+                                  builder: (_) => LyricsEditorScreen(song: song, initial: data),
+                                ));
+                              },
                             ),
                             const SizedBox(height: 24),
                           ],
@@ -716,7 +736,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                 final album = albumController.text.trim();
                                 final genre = genreController.text.trim();
                                 final year = int.tryParse(yearController.text.trim()) ?? 0;
-                                final lyricsText = lyricsController.text.trim();
 
                                 if (title.isEmpty) {
                                   ScaffoldMessenger.of(context).showSnackBar(
@@ -748,26 +767,46 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                   clearAlbumArt: false,
                                 );
 
-                                // Save to DB
+                                final messenger = ScaffoldMessenger.of(context);
+                                final nav = Navigator.of(context);
+
+                                // 1. App database: only edited columns, marked so a
+                                //    rescan never reverts them (keeps favorite/plays).
                                 final repo = ref.read(mediaRepositoryProvider);
-                                await repo.updateSong(updated);
-
-                                // Update handler queue
+                                await repo.saveEditedInfo(updated);
                                 ref.read(audioServiceProvider).updateCurrentSongInfo(updated);
+                                refreshAllData(ref);
 
-                                // Save lyrics if provided
-                                if (lyricsText.isNotEmpty) {
-                                  final lyrics = LrcParser.autoParse(lyricsText);
-                                  if (lyrics.isNotEmpty) {
-                                    final path = await savedLyricsPath(song.id);
-                                    await LrcParser.saveFile(path, lyrics);
-                                    ref.invalidate(currentSongLyricsProvider);
+                                // 2. The file's own tags, so the edit survives
+                                //    reinstalls and shows in other apps. Only send
+                                //    fields that actually changed.
+                                String? changed(String now, String before) => now == before ? null : now;
+                                var where = 'in the song file';
+                                try {
+                                  final lyrics = LyricsService.instance;
+                                  if (!await lyrics.hasFileWriteAccess()) {
+                                    await lyrics.requestFileWriteAccess();
                                   }
+                                  if (await lyrics.hasFileWriteAccess()) {
+                                    await NativeBridge.writeTags(
+                                      song.filePath,
+                                      title: changed(title, song.title),
+                                      artist: changed(artist, song.artist),
+                                      album: changed(album, song.album),
+                                      genre: changed(genre, song.genre),
+                                      year: changed(year > 0 ? '$year' : '', song.year > 0 ? '${song.year}' : ''),
+                                      artPath: savedArtPath,
+                                    );
+                                  } else {
+                                    where = 'in the app only (no permission to edit music files)';
+                                  }
+                                } catch (e) {
+                                  where = 'in the app only (${e is PlatformException ? e.message : e})';
                                 }
 
-                                Navigator.pop(context);
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Song info updated')),
+                                nav.pop();
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text('Song info saved $where')),
                                 );
                               },
                               style: ElevatedButton.styleFrom(

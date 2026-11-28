@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 import '../data/models/song.dart';
 import '../data/repositories/media_repository.dart';
@@ -10,7 +9,27 @@ class AudioPlayerService {
   final MediaRepository _mediaRepository = MediaRepository();
   final bool _isStub;
 
-  AudioPlayerService(this._audioHandler) : _isStub = false;
+  AudioPlayerService(this._audioHandler) : _isStub = false {
+    _trackPlays();
+  }
+
+  /// Records a play once a song has been playing for 5 seconds, however it
+  /// started (tap, next/previous, auto-advance, notification, lock screen).
+  void _trackPlays() {
+    Timer? pending;
+    _audioHandler.mediaItem
+        .map((item) => item?.extras?['id'] as String?)
+        .distinct()
+        .listen((id) {
+      pending?.cancel();
+      if (id == null || id.isEmpty) return;
+      pending = Timer(const Duration(seconds: 5), () {
+        if (_audioHandler.currentSong?.id == id) {
+          _mediaRepository.recordPlayback(id);
+        }
+      });
+    });
+  }
 
   /// Creates a stub service that does nothing — used when audio init fails.
   AudioPlayerService.createStub()
@@ -18,17 +37,22 @@ class AudioPlayerService {
         _isStub = true;
 
   bool get isStub => _isStub;
+  LocalWaveAudioHandler get handler => _audioHandler;
   AudioPlayer get player => _audioHandler.player;
 
   // ─── Streams ────────────────────────────────────────────────
 
-  Stream<Duration> get positionStream => player.positionStream;
-  Stream<Duration> get durationStream => player.durationStream.map((d) => d ?? Duration.zero);
-  Stream<PlayerState> get playerStateStream => player.playerStateStream;
-  Stream<bool> get playingStream => player.playingStream;
-  Stream<ProcessingState> get processingStateStream => player.processingStateStream;
+  // Handler streams follow the active player (it swaps during crossfades).
+  Stream<Duration> get positionStream => _audioHandler.positionStream;
+  Stream<Duration> get durationStream => _audioHandler.durationStream.map((d) => d ?? Duration.zero);
+  Stream<PlayerState> get playerStateStream => _audioHandler.playerStateStream;
+  Stream<bool> get playingStream => _audioHandler.playingStream;
+  Stream<ProcessingState> get processingStateStream => _audioHandler.processingStateStream;
 
   /// Stream of the current Song object, derived from audio_service's mediaItem.
+  /// The artist field may temporarily hold a lyric line (for the lock screen),
+  /// so the real artist is read from extras, and lyric-only updates are
+  /// filtered out with distinct() to avoid rebuilding the UI every line.
   Stream<Song?> get currentSongStream => _audioHandler.mediaItem.map((item) {
         if (item == null) return null;
         final id = item.extras?['id'] as String? ?? '';
@@ -36,15 +60,21 @@ class AudioPlayerService {
         final albumArtPath = item.extras?['albumArtPath'] as String?;
         return Song(
           id: id,
-          title: item.title ?? 'Unknown',
-          artist: item.artist ?? 'Unknown',
+          title: item.title,
+          artist: item.extras?['artist'] as String? ?? item.artist ?? 'Unknown',
           album: item.album ?? 'Unknown',
           duration: item.duration ?? Duration.zero,
           filePath: filePath,
           albumArtPath: albumArtPath,
           dateAdded: DateTime.now(),
         );
-      });
+      }).distinct((a, b) =>
+          a?.id == b?.id &&
+          a?.title == b?.title &&
+          a?.artist == b?.artist &&
+          a?.album == b?.album &&
+          a?.albumArtPath == b?.albumArtPath &&
+          a?.duration == b?.duration);
 
   Duration get position => player.position;
   Duration get duration => player.duration ?? Duration.zero;
@@ -53,6 +83,10 @@ class AudioPlayerService {
   // ─── Current State ──────────────────────────────────────────
 
   Song? get currentSong => _audioHandler.currentSong;
+  Song? get upNext => _audioHandler.upNext;
+
+  int get crossfadeSeconds => _audioHandler.crossfadeSeconds;
+  set crossfadeSeconds(int s) => _audioHandler.crossfadeSeconds = s;
   List<Song> get queue => _audioHandler.songQueue;
   int get currentIndex => _audioHandler.currentIndex;
   TrackRepeatMode get repeatMode => _audioHandler.repeatMode;
@@ -93,23 +127,16 @@ class AudioPlayerService {
   /// Plays a song from a list of songs.
   Future<void> playSong(Song song, {List<Song>? fromList}) async {
     await _audioHandler.playSong(song, fromList: fromList);
-    await _mediaRepository.recordPlayback(song.id);
   }
 
   /// Plays all songs starting from the given index.
   Future<void> playAll(List<Song> songs, {int startIndex = 0}) async {
     await _audioHandler.setQueue(songs, startIndex: startIndex);
-    if (songs.isNotEmpty) {
-      await _mediaRepository.recordPlayback(songs[startIndex].id);
-    }
   }
 
   /// Plays a list of songs in order.
   Future<void> playPlaylist(List<Song> songs) async {
     await _audioHandler.setQueue(songs, startIndex: 0);
-    if (songs.isNotEmpty) {
-      await _mediaRepository.recordPlayback(songs.first.id);
-    }
   }
 
   Future<void> addPlayNext(Song song) =>

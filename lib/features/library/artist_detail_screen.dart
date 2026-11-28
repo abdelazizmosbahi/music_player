@@ -1,3 +1,4 @@
+import '../../shared_widgets/mini_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -15,6 +16,8 @@ class ArtistDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
+      // Mini-player on pushed pages too (the main tabs' one is covered here).
+      bottomNavigationBar: const SafeArea(top: false, child: MiniPlayer()),
       backgroundColor: AppColors.background,
       body: CustomScrollView(
         slivers: [
@@ -63,7 +66,7 @@ class ArtistDetailScreen extends ConsumerWidget {
                 return SongTile(
                   song: artist.songs[index],
                   index: index,
-                  showIndex: true,
+                  showIndex: false,
                   onTap: () {
                     ref.read(audioServiceProvider).playSong(
                       artist.songs[index],

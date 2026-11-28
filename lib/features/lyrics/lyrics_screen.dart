@@ -1,13 +1,30 @@
+import '../../shared_widgets/marquee_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
-import '../../data/datasources/lyrics_parser.dart';
-import '../../data/models/lyric_line.dart';
+import '../../core/utils/duration_formatter.dart';
+import '../../data/models/lyrics_data.dart';
+import '../../data/models/song.dart';
 import '../../providers/media_provider.dart';
-import '../../services/lyrics_sync_service.dart';
+import '../../services/auto_sync_service.dart';
+import '../../services/lyrics_settings.dart';
+import '../../services/native_bridge.dart';
+import 'lyrics_editor_screen.dart';
+import 'lyrics_save_helper.dart';
+import 'lyrics_offset_sheet.dart';
+import 'lyrics_search_sheet.dart';
+import 'lyrics_sync_screen.dart';
+import '../player_theme/player_theme.dart';
+import 'synced_lyrics_view.dart';
 
+/// Background color for the lyrics view, derived from the song title.
+Color lyricsBackgroundFor(String seed) {
+  final hue = (seed.hashCode % 360).abs().toDouble();
+  return HSLColor.fromAHSL(1, hue, 0.45, 0.30).toColor();
+}
+
+/// Full-screen, Spotify-style synced lyrics.
 class LyricsScreen extends ConsumerStatefulWidget {
   const LyricsScreen({super.key});
 
@@ -16,325 +33,395 @@ class LyricsScreen extends ConsumerStatefulWidget {
 }
 
 class _LyricsScreenState extends ConsumerState<LyricsScreen> {
-  final ScrollController _scrollController = ScrollController();
-  final TextEditingController _pasteController = TextEditingController();
-  int _currentLine = -1;
-  bool _isEditing = false;
-  bool _isSaving = false;
-
   @override
-  void dispose() {
-    _scrollController.dispose();
-    _pasteController.dispose();
-    super.dispose();
-  }
-
-  void _scrollToLine(int index) {
-    if (!_scrollController.hasClients || index < 0) return;
-    final viewportHeight = _scrollController.position.viewportDimension;
-    final itemExtent = 52.0;
-    final targetOffset = (index * itemExtent) - (viewportHeight / 2) + (itemExtent / 2);
-    _scrollController.animateTo(
-      targetOffset.clamp(0.0, _scrollController.position.maxScrollExtent),
-      duration: const Duration(milliseconds: 350),
-      curve: Curves.easeInOutCubic,
-    );
-  }
-
-  Future<void> _saveLyrics() async {
-    final text = _pasteController.text.trim();
-    if (text.isEmpty) return;
-
-    final currentSong = ref.read(currentSongProvider).valueOrNull;
-    if (currentSong == null) return;
-
-    setState(() => _isSaving = true);
-
-    try {
-      // Auto-detect if LRC or plain text
-      final lyrics = LrcParser.autoParse(text);
-      if (lyrics.isEmpty) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('No valid lyrics found in input')),
-          );
-        }
-        setState(() => _isSaving = false);
-        return;
-      }
-
-      // Save to app documents dir
-      final path = await savedLyricsPath(currentSong.id);
-      await LrcParser.saveFile(path, lyrics);
-
-      // Reload lyrics
-      ref.invalidate(currentSongLyricsProvider);
-      setState(() {
-        _isEditing = false;
-        _isSaving = false;
-      });
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Saved ${lyrics.length} lines')),
-        );
-      }
-    } catch (e) {
-      setState(() => _isSaving = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error saving: $e')),
-        );
-      }
+  void initState() {
+    super.initState();
+    if (LyricsSettingsNotifier.instance.current.keepScreenOn) {
+      NativeBridge.setKeepScreenOn(true);
     }
   }
 
   @override
+  void dispose() {
+    NativeBridge.setKeepScreenOn(false);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final song = ref.watch(currentSongProvider).valueOrNull;
     final lyricsAsync = ref.watch(currentSongLyricsProvider);
-    final currentSong = ref.watch(currentSongProvider).valueOrNull;
-    final positionAsync = ref.watch(playerPositionProvider);
-    final lyricsSync = ref.read(lyricsSyncServiceProvider);
-
+    // While the next song's lyrics load, Riverpod still holds the PREVIOUS
+    // song's value — never show that.
+    final data = lyricsAsync.isLoading ? LyricsData.empty : (lyricsAsync.valueOrNull ?? LyricsData.empty);
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [AppColors.surfaceElevated, AppColors.background],
-            stops: const [0.0, 0.4],
-          ),
-        ),
+      backgroundColor: Colors.black,
+      body: PlayerBackground(
+        song: song,
+        strong: true,
         child: SafeArea(
-          child: Column(
-            children: [
-              _buildTopBar(context),
-              Expanded(
-                child: lyricsAsync.when(
-                  data: (lyrics) {
-                    if (_isEditing) return _buildPasteView();
-                    if (lyrics.isEmpty) return _buildNoLyrics();
-
-                    return positionAsync.when(
-                      data: (position) {
-                        lyricsSync.setLyrics(lyrics);
-                        lyricsSync.updatePosition(position);
-                        final newIndex = lyricsSync.currentLineIndex;
-
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (newIndex != _currentLine && newIndex >= 0) {
-                            setState(() => _currentLine = newIndex);
-                            _scrollToLine(newIndex);
-                          }
-                        });
-
-                        return _buildLyricsList(lyrics, newIndex >= 0 ? newIndex : 3);
-                      },
-                      loading: () => _buildLyricsList(lyrics, -1),
-                      error: (_, __) => _buildLyricsList(lyrics, -1),
-                    );
-                  },
-                  loading: () => const Center(
-                    child: CircularProgressIndicator(color: AppColors.accent)),
-                  error: (_, __) => _buildNoLyrics(),
-                ),
-              ),
-            ],
-          ),
+        child: Column(
+          children: [
+            _TopBar(song: song, data: data),
+            Expanded(
+              child: lyricsAsync.isLoading
+                  ? _buildSearching()
+                  : data.isEmpty
+                      ? _buildNoLyrics(song)
+                      : SyncedLyricsView(
+                          key: ValueKey('lyrics_${song?.id}'),
+                          data: data,
+                          header: data.synced ? null : _UnsyncedBanner(song: song, data: data),
+                          footer: _buildFooter(song, data),
+                        ),
+            ),
+            const _BottomControls(),
+          ],
         ),
+      ),
       ),
     );
   }
 
-  Widget _buildTopBar(BuildContext context) {
-    final lyricsAsync = ref.watch(currentSongLyricsProvider);
-    final hasLyrics = lyricsAsync.valueOrNull?.isNotEmpty ?? false;
-
+  Widget _buildFooter(Song? song, LyricsData data) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      padding: const EdgeInsets.only(top: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          IconButton(
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30),
+          Text(
+            [
+              lyricsSourceLabel(data.source, data.provider),
+              if (data.provider != null && data.source != LyricsSource.online) 'from ${data.provider}',
+            ].join(' · '),
+            style: AppTextStyles.bodySmall.copyWith(color: Colors.white70),
           ),
-          Column(
-            children: [
-              Text('LYRICS', style: AppTextStyles.labelSmall.copyWith(
-                color: AppColors.textTertiary, letterSpacing: 1.2)),
-              const SizedBox(height: 2),
-              Text(
-                ref.watch(currentSongProvider).valueOrNull?.title ?? 'No Song',
-                style: AppTextStyles.labelLarge,
-                maxLines: 1, overflow: TextOverflow.ellipsis,
+          if (!data.isSavedToFile && song != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => saveLyricsWithFeedback(context, song, data),
+              icon: const Icon(Icons.save_alt_rounded, size: 18),
+              label: const Text('Save into song file'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Colors.white54),
+                shape: const StadiumBorder(),
               ),
-            ],
-          ),
-          IconButton(
-            onPressed: () {
-              // If editing existing lyrics, pre-populate the controller
-              if (hasLyrics && !_isEditing) {
-                final existing = lyricsAsync.valueOrNull;
-                if (existing != null) {
-                  _pasteController.text = LrcParser.toLrc(existing);
-                }
-              }
-              setState(() => _isEditing = true);
-            },
-            icon: Icon(
-              _isEditing ? Icons.close_rounded : Icons.edit_rounded,
-              size: 22,
             ),
-            tooltip: _isEditing ? 'Cancel Edit' : (hasLyrics ? 'Edit Lyrics' : 'Add Lyrics'),
-          ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildLyricsList(List<LyricLine> lyrics, int activeIndex) {
-    return ListView.builder(
-      controller: _scrollController,
-      padding: const EdgeInsets.symmetric(horizontal: 32),
-      // Add top/bottom padding so first/last lines can scroll to center
-      itemCount: lyrics.length,
-      itemBuilder: (context, index) {
-        final line = lyrics[index];
-        final isActive = index == activeIndex;
-        final isPast = index < activeIndex;
+  Widget _buildSearching() {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const CircularProgressIndicator(color: Colors.white),
+          const SizedBox(height: 16),
+          Text('Looking for lyrics…', style: AppTextStyles.bodyMedium.copyWith(color: Colors.white70)),
+        ],
+      ),
+    );
+  }
 
-        return GestureDetector(
-          onTap: () {
-            setState(() => _currentLine = index);
-            _scrollToLine(index);
-            ref.read(audioServiceProvider).seek(line.timestamp);
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 350),
-            curve: Curves.easeInOutCubic,
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
-            child: AnimatedDefaultTextStyle(
-              duration: const Duration(milliseconds: 350),
-              style: isActive
-                  ? AppTextStyles.lyricActive
-                  : isPast ? AppTextStyles.lyricPast : AppTextStyles.lyricInactive,
-              child: Text(line.text, textAlign: TextAlign.center),
+  Widget _buildNoLyrics(Song? song) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.lyrics_outlined, size: 64, color: Colors.white54),
+            const SizedBox(height: 16),
+            Text('No lyrics found',
+                style: AppTextStyles.headingMedium.copyWith(color: Colors.white)),
+            const SizedBox(height: 8),
+            Text(
+              'Search online, or write them yourself and sync them to the song.',
+              style: AppTextStyles.bodySmall.copyWith(color: Colors.white70),
+              textAlign: TextAlign.center,
             ),
+            const SizedBox(height: 24),
+            if (song != null)
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () => showLyricsSearchSheet(context, song),
+                    icon: const Icon(Icons.search_rounded, size: 18),
+                    label: const Text('Search online'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Colors.black,
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => LyricsEditorScreen(song: song, initial: LyricsData.empty),
+                    )),
+                    icon: const Icon(Icons.edit_rounded, size: 18),
+                    label: const Text('Write lyrics'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white54),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UnsyncedBanner extends StatelessWidget {
+  final Song? song;
+  final LyricsData data;
+  const _UnsyncedBanner({required this.song, required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<AutoSyncStatus?>(
+      stream: AutoSyncService.instance.status,
+      builder: (context, snap) {
+        final st = snap.data;
+        final mine = st != null && st.songId == song?.id ? st : null;
+        final busy = mine?.busy ?? false;
+        final text = mine?.message ??
+            (LyricsSettingsNotifier.instance.current.autoSync
+                ? "These lyrics aren't synced yet — auto-sync will start shortly"
+                : "These lyrics aren't synced yet");
+        return Container(
+          margin: const EdgeInsets.only(bottom: 16),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.2),
+            borderRadius: BorderRadius.circular(12),
           ),
-        ).animate().fadeIn(
-              delay: Duration(milliseconds: (index * 15).clamp(0, 300)),
-              duration: 300.ms,
-            );
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(busy ? Icons.graphic_eq_rounded : Icons.timer_off_outlined,
+                      color: Colors.white70, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(text, style: AppTextStyles.bodySmall.copyWith(color: Colors.white)),
+                  ),
+                  if (song != null && !busy)
+                    TextButton(
+                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => LyricsSyncScreen(song: song!, initial: data),
+                      )),
+                      child: const Text('Sync by hand', style: TextStyle(color: Colors.white)),
+                    ),
+                ],
+              ),
+              if (busy) ...[
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: (mine!.progress ?? 0) > 0 ? mine.progress : null,
+                    minHeight: 4,
+                    color: Colors.white,
+                    backgroundColor: Colors.white24,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
       },
     );
   }
+}
+class _TopBar extends ConsumerWidget {
+  final Song? song;
+  final LyricsData data;
+  const _TopBar({required this.song, required this.data});
 
-  Widget _buildPasteView() {
-    final song = ref.watch(currentSongProvider).valueOrNull;
-    final hint = song?.title != null
-        ? 'Paste lyrics for "${song!.title}"...\n\nYou can paste:\n  - Plain text (auto-timed every 4s)\n  - LRC format with [MM:SS.xx] timestamps'
-        : 'Paste lyrics here...\n\nSupports plain text or LRC format with timestamps';
-
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      child: Row(
         children: [
+          IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30, color: Colors.white),
+          ),
           Expanded(
-            child: TextField(
-              controller: _pasteController,
-              maxLines: null,
-              expands: true,
-              textAlignVertical: TextAlignVertical.top,
-              style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textPrimary),
-              decoration: InputDecoration(
-                hintText: hint,
-                hintStyle: AppTextStyles.bodyMediumSecondary.copyWith(
-                  color: AppColors.textTertiary.withOpacity(0.6)),
-                filled: true,
-                fillColor: AppColors.card,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.all(16),
-              ),
+            child: Column(
+              children: [
+                MarqueeText(song?.title ?? 'No song',
+                    key: ValueKey('lyr_t_${song?.id}'),
+                    align: TextAlign.center,
+                    style: AppTextStyles.labelLarge.copyWith(color: Colors.white)),
+                Text(song?.artist ?? '',
+                    style: AppTextStyles.bodySmall.copyWith(color: Colors.white70),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+              ],
             ),
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => setState(() {
-                    _isEditing = false;
-                    _pasteController.clear();
-                  }),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.textSecondary,
-                    side: const BorderSide(color: AppColors.textTertiary),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  child: const Text('Cancel'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: _isSaving ? null : _saveLyrics,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.accent,
-                    foregroundColor: AppColors.background,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  child: _isSaving
-                      ? const SizedBox(
-                          width: 18, height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2, color: AppColors.background),
-                        )
-                      : const Text('Save Lyrics'),
-                ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+            color: AppColors.card,
+            enabled: song != null,
+            onSelected: (v) => _onMenu(context, v),
+            itemBuilder: (_) => [
+              _item('edit', Icons.edit_rounded, data.isEmpty ? 'Write lyrics' : 'Edit lyrics'),
+              if (data.isNotEmpty) _item('sync', Icons.timer_rounded, data.synced ? 'Re-sync line by line' : 'Sync timing'),
+              if (data.synced) _item('offset', Icons.tune_rounded, 'Adjust timing (shift all)'),
+              _item('search', Icons.search_rounded, 'Search online'),
+              if (data.isNotEmpty && !data.isSavedToFile)
+                _item('save', Icons.save_alt_rounded, 'Save into song file'),
+              if (data.isNotEmpty) _item('delete', Icons.delete_outline_rounded, 'Delete lyrics'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  PopupMenuItem<String> _item(String v, IconData icon, String label) => PopupMenuItem(
+        value: v,
+        child: Row(children: [
+          Icon(icon, size: 20, color: AppColors.textSecondary),
+          const SizedBox(width: 12),
+          Text(label),
+        ]),
+      );
+
+  Future<void> _onMenu(BuildContext context, String v) async {
+    final s = song;
+    if (s == null) return;
+    switch (v) {
+      case 'edit':
+        Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => LyricsEditorScreen(song: s, initial: data),
+        ));
+        break;
+      case 'sync':
+        Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => LyricsSyncScreen(song: s, initial: data),
+        ));
+        break;
+      case 'offset':
+        showLyricsOffsetSheet(context, s, data);
+        break;
+      case 'search':
+        showLyricsSearchSheet(context, s);
+        break;
+      case 'save':
+        saveLyricsWithFeedback(context, s, data);
+        break;
+      case 'delete':
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: AppColors.card,
+            title: const Text('Delete lyrics?'),
+            content: const Text('This removes the lyrics from the song file too.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Delete', style: TextStyle(color: AppColors.error)),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-        ],
-      ),
-    ).animate().fadeIn(duration: 300.ms);
+        );
+        if (ok == true && context.mounted) {
+          await saveLyricsWithFeedback(context, s, LyricsData.empty);
+        }
+        break;
+    }
   }
+}
 
-  Widget _buildNoLyrics() {
-    return Center(
+class _BottomControls extends ConsumerWidget {
+  const _BottomControls();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pos = ref.watch(playerPositionProvider).valueOrNull ?? Duration.zero;
+    final dur = ref.watch(playerDurationProvider).valueOrNull ?? Duration.zero;
+    final playing = ref.watch(isPlayingProvider).valueOrNull ?? false;
+    final audio = ref.read(audioServiceProvider);
+    final max = dur.inMilliseconds.toDouble();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.lyrics_outlined, size: 64,
-            color: AppColors.textTertiary.withOpacity(0.5)),
-          const SizedBox(height: 16),
-          Text('No Lyrics Available', style: AppTextStyles.headingMedium.copyWith(
-            color: AppColors.textSecondary)),
-          const SizedBox(height: 8),
-          Text(
-            'Paste lyrics directly or add an .lrc file\nwith the same name as the audio.',
-            style: AppTextStyles.bodySmallSecondary, textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 24),
-          OutlinedButton.icon(
-            onPressed: () => setState(() => _isEditing = true),
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('Paste Lyrics'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.accent,
-              side: const BorderSide(color: AppColors.accent),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 4,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
+              overlayColor: Colors.white24,
+              activeTrackColor: Colors.white,
+              inactiveTrackColor: Colors.white24,
+              thumbColor: Colors.white,
+            ),
+            child: Slider(
+              value: max <= 0 ? 0 : pos.inMilliseconds.clamp(0, max).toDouble(),
+              max: max <= 0 ? 1 : max,
+              onChanged: max <= 0
+                  ? null
+                  : (v) => audio.seek(Duration(milliseconds: v.round())),
             ),
           ),
+          const SizedBox(height: 6),
+          // Times under the bar, then a clear gap before the buttons so
+          // dragging the bar doesn't hit previous/next.
+          Row(
+            children: [
+              Text(DurationFormatter.format(pos),
+                  style: AppTextStyles.bodySmall.copyWith(color: Colors.white70)),
+              const Spacer(),
+              Text(DurationFormatter.format(dur),
+                  style: AppTextStyles.bodySmall.copyWith(color: Colors.white70)),
+            ],
+          ),
+          const SizedBox(height: 22),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                onPressed: audio.skipToPrevious,
+                icon: const Icon(Icons.skip_previous_rounded, color: Colors.white, size: 32),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: audio.togglePlayPause,
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                  child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      color: Colors.black, size: 34),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                onPressed: audio.skipToNext,
+                icon: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 32),
+              ),
+            ],
+          ),
         ],
       ),
-    ).animate().fadeIn(duration: 400.ms);
+    );
   }
 }

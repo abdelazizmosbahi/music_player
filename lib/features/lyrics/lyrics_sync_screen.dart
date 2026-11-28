@@ -1,0 +1,307 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_text_styles.dart';
+import '../../data/models/lyric_line.dart';
+import '../../data/models/lyrics_data.dart';
+import '../../data/models/song.dart';
+import '../../providers/media_provider.dart';
+import 'lyrics_save_helper.dart';
+
+/// Tap-to-sync editor: play the song and tap the big button as each line starts.
+class LyricsSyncScreen extends ConsumerStatefulWidget {
+  final Song song;
+  final LyricsData initial;
+  const LyricsSyncScreen({super.key, required this.song, required this.initial});
+
+  @override
+  ConsumerState<LyricsSyncScreen> createState() => _LyricsSyncScreenState();
+}
+
+class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
+  /// Typical human reaction delay compensated when tapping.
+  static const _reaction = Duration(milliseconds: 150);
+
+  late List<String> _texts;
+  late List<Duration?> _stamps;
+  int _cursor = 0;
+  final _scroll = ScrollController();
+  final List<GlobalKey> _keys = [];
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _texts = widget.initial.lines.map((l) => l.text).toList();
+    _stamps = widget.initial.synced
+        ? widget.initial.lines.map<Duration?>((l) => l.timestamp).toList()
+        : List<Duration?>.filled(_texts.length, null);
+    _keys.addAll(List.generate(_texts.length, (_) => GlobalKey()));
+    final firstEmpty = _stamps.indexWhere((s) => s == null);
+    _cursor = firstEmpty < 0 ? 0 : firstEmpty;
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _focus(int i) {
+    if (i < 0 || i >= _keys.length) return;
+    final ctx = _keys[i].currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(ctx,
+          alignment: 0.4, duration: const Duration(milliseconds: 250));
+    }
+  }
+
+  void _tap() {
+    if (_cursor >= _texts.length) return;
+    var pos = ref.read(audioServiceProvider).position - _reaction;
+    if (pos < Duration.zero) pos = Duration.zero;
+    setState(() {
+      _stamps[_cursor] = pos;
+      _cursor++;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focus(_cursor));
+  }
+
+  void _undo() {
+    if (_cursor == 0) return;
+    setState(() {
+      _cursor--;
+      _stamps[_cursor] = null;
+    });
+    final prev = _cursor > 0 ? _stamps[_cursor - 1] : null;
+    ref.read(audioServiceProvider).seek(prev ?? Duration.zero);
+    _focus(_cursor);
+  }
+
+  void _select(int i) {
+    setState(() => _cursor = i);
+    final s = _stamps[i];
+    if (s != null) {
+      final back = s - const Duration(seconds: 2);
+      ref.read(audioServiceProvider).seek(back < Duration.zero ? Duration.zero : back);
+    }
+  }
+
+  void _nudge(int ms) {
+    final i = _cursor < _texts.length ? _cursor : _texts.length - 1;
+    final s = _stamps[i];
+    if (s == null) return;
+    var n = s + Duration(milliseconds: ms);
+    if (n < Duration.zero) n = Duration.zero;
+    setState(() => _stamps[i] = n);
+  }
+
+  Future<void> _save() async {
+    if (_stamps.any((s) => s == null)) return;
+    setState(() => _saving = true);
+    final lines = [
+      for (var i = 0; i < _texts.length; i++)
+        LyricLine(timestamp: _stamps[i]!, text: _texts[i]),
+    ]..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    final data = LyricsData(lines: lines, synced: true, source: LyricsSource.appStorage);
+    final res = await saveLyricsWithFeedback(context, widget.song, data);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (res != null) Navigator.of(context).pop();
+  }
+
+  String _fmt(Duration d) {
+    final m = d.inMinutes.toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final cs = (d.inMilliseconds.remainder(1000) ~/ 10).toString().padLeft(2, '0');
+    return '$m:$s.$cs';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = ref.watch(currentSongProvider).valueOrNull;
+    final playing = ref.watch(isPlayingProvider).valueOrNull ?? false;
+    final pos = ref.watch(playerPositionProvider).valueOrNull ?? Duration.zero;
+    final audio = ref.read(audioServiceProvider);
+    final wrongSong = current?.id != widget.song.id;
+    final remaining = _stamps.where((s) => s == null).length;
+    final selected = _cursor < _texts.length ? _cursor : _texts.length - 1;
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: Text('Sync lyrics', style: AppTextStyles.headingSmall),
+        actions: [
+          TextButton(
+            onPressed: remaining == 0 && !_saving ? _save : null,
+            child: Text(
+              remaining == 0 ? 'Save' : '$remaining left',
+              style: TextStyle(
+                color: remaining == 0 ? AppColors.accent : AppColors.textTertiary,
+                fontSize: 16,
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            if (wrongSong)
+              Container(
+                width: double.infinity,
+                color: AppColors.warning.withOpacity(0.15),
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'Play "${widget.song.title}" to sync it.',
+                  style: AppTextStyles.bodySmall.copyWith(color: AppColors.warning),
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  'Tap the button exactly when each highlighted line starts. '
+                  'Tap a line to re-do it from there.',
+                  style: AppTextStyles.bodySmallSecondary,
+                ),
+              ),
+            Expanded(
+              child: ListView.builder(
+                controller: _scroll,
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 120),
+                itemCount: _texts.length,
+                itemBuilder: (_, i) {
+                  final isCursor = i == _cursor;
+                  final stamp = _stamps[i];
+                  return InkWell(
+                    key: _keys[i],
+                    onTap: () => _select(i),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                      decoration: BoxDecoration(
+                        color: isCursor ? AppColors.accent.withOpacity(0.12) : null,
+                        borderRadius: BorderRadius.circular(8),
+                        border: isCursor ? Border.all(color: AppColors.accent, width: 1) : null,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 74,
+                            child: Text(
+                              stamp != null ? _fmt(stamp) : '--:--.--',
+                              style: AppTextStyles.bodySmall.copyWith(
+                                fontFamily: 'monospace',
+                                color: stamp != null ? AppColors.accent : AppColors.textTertiary,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              _texts[i].isEmpty ? '♪' : _texts[i],
+                              style: AppTextStyles.bodyLarge.copyWith(
+                                fontWeight: isCursor ? FontWeight.w700 : FontWeight.w400,
+                                color: isCursor
+                                    ? AppColors.textPrimary
+                                    : stamp != null
+                                        ? AppColors.textSecondary
+                                        : AppColors.textTertiary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            // Fine-tune the selected line.
+            if (_texts.isNotEmpty && _stamps[selected] != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text('Adjust line ${selected + 1}: ', style: AppTextStyles.bodySmallSecondary),
+                    for (final ms in const [-500, -100, 100, 500])
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: ActionChip(
+                          label: Text('${ms > 0 ? '+' : ''}${(ms / 1000).toStringAsFixed(1)}s'),
+                          onPressed: () => _nudge(ms),
+                          backgroundColor: AppColors.card,
+                          side: BorderSide.none,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Column(
+                children: [
+                  Text(_fmt(pos),
+                      style: AppTextStyles.bodySmall.copyWith(
+                          fontFamily: 'monospace', color: AppColors.textSecondary)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Undo last line',
+                        onPressed: _cursor > 0 ? _undo : null,
+                        icon: const Icon(Icons.undo_rounded),
+                      ),
+                      IconButton(
+                        tooltip: 'Back 5s',
+                        onPressed: () => audio.seekRelative(const Duration(seconds: -5)),
+                        icon: const Icon(Icons.replay_5_rounded),
+                      ),
+                      IconButton(
+                        onPressed: audio.togglePlayPause,
+                        icon: Icon(playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
+                            size: 40, color: AppColors.textPrimary),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SizedBox(
+                          height: 56,
+                          child: FilledButton(
+                            onPressed: !wrongSong && _cursor < _texts.length ? _tap : null,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.accent,
+                              foregroundColor: Colors.black,
+                              shape: const StadiumBorder(),
+                            ),
+                            child: Text(
+                              _cursor < _texts.length ? 'TAP — line ${_cursor + 1}' : 'All lines synced',
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  TextButton.icon(
+                    onPressed: wrongSong
+                        ? null
+                        : () {
+                            audio.seek(Duration.zero);
+                            audio.play();
+                            setState(() => _cursor = 0);
+                            _focus(0);
+                          },
+                    icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                    label: const Text('Start from the beginning'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

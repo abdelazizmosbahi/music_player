@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
@@ -46,7 +47,7 @@ class _AlbumArtDisplayState extends State<AlbumArtDisplay>
   @override
   void didUpdateWidget(covariant AlbumArtDisplay oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.songId != widget.songId) {
+    if (oldWidget.songId != widget.songId || oldWidget.artPath != widget.artPath) {
       _artBytes = null;
       _loadedSongId = null;
       _loadArtwork();
@@ -54,6 +55,23 @@ class _AlbumArtDisplayState extends State<AlbumArtDisplay>
   }
 
   Future<void> _loadArtwork() async {
+    // A cover picked in "Edit song info" wins over the scanned artwork.
+    final path = widget.artPath;
+    if (path != null && path.isNotEmpty) {
+      try {
+        final f = File(path);
+        if (await f.exists()) {
+          final bytes = await f.readAsBytes();
+          if (mounted) {
+            setState(() {
+              _artBytes = bytes;
+              _loadedSongId = widget.songId;
+            });
+          }
+          return;
+        }
+      } catch (_) {}
+    }
     if (widget.songId == null || _isLoading) return;
     if (_loadedSongId == widget.songId && _artBytes != null) return;
 

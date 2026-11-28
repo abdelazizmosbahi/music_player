@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'package:on_audio_query/on_audio_query.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../core/constants.dart';
 import '../models/song.dart';
@@ -8,6 +10,7 @@ class LocalMediaScanner {
 
   /// Requests the necessary storage permissions.
   Future<bool> requestPermission() async {
+    if (Platform.isIOS) return true; // own Documents folder: no permission needed
     // Android 13+ uses READ_MEDIA_AUDIO, older versions use READ_EXTERNAL_STORAGE
     final status = await Permission.audio.request();
     if (status.isGranted) return true;
@@ -19,6 +22,7 @@ class LocalMediaScanner {
 
   /// Checks if permission is already granted.
   Future<bool> hasPermission() async {
+    if (Platform.isIOS) return true;
     final audioStatus = await Permission.audio.status;
     if (audioStatus.isGranted) return true;
 
@@ -28,6 +32,7 @@ class LocalMediaScanner {
 
   /// Scans the device for all audio files and returns them as Song objects.
   Future<List<Song>> scanAllSongs() async {
+    if (Platform.isIOS) return _scanIosDocuments();
     if (!await hasPermission()) {
       final granted = await requestPermission();
       if (!granted) return [];
@@ -42,6 +47,7 @@ class LocalMediaScanner {
 
       return songs
           .where((audio) => _isSupportedFormat(audio.data))
+          .where(_isRealMusic)
           .map<Song>(_mapToSong)
           .toList();
     } catch (e) {
@@ -89,6 +95,49 @@ class LocalMediaScanner {
         (audio.dateAdded ?? 0) * 1000,
       ),
     );
+  }
+
+  /// iOS doesn't let apps read the phone's music library files, so on iPhone
+  /// LocalWave plays songs copied into its own folder (Files app → On My
+  /// iPhone → LocalWave, or Finder/iTunes file sharing from a computer).
+  Future<List<Song>> _scanIosDocuments() async {
+    final docs = await getApplicationDocumentsDirectory();
+    final songs = <Song>[];
+    final skip = ['/lyrics/', '/cover_art/', '/bieberpedia', '/autosync'];
+    try {
+      await for (final e in docs.list(recursive: true, followLinks: false)) {
+        if (e is! File) continue;
+        final path = e.path;
+        if (!_isSupportedFormat(path) || skip.any(path.contains)) continue;
+        final stat = await e.stat();
+        final name = path.split('/').last.replaceAll(RegExp(r'\.[^.]+$'), '');
+        // "Artist - Title" filenames are common; otherwise the name is the title.
+        final parts = name.split(' - ');
+        final hasArtist = parts.length >= 2;
+        final folder = e.parent.path.split('/').last;
+        songs.add(Song(
+          id: path.hashCode.abs().toString(),
+          title: hasArtist ? parts.sublist(1).join(' - ').trim() : name,
+          artist: hasArtist ? parts.first.trim() : 'Unknown Artist',
+          album: folder == docs.path.split('/').last ? 'Unknown Album' : folder,
+          filePath: path,
+          duration: Duration.zero, // filled in when the song plays
+          dateAdded: stat.modified,
+        ));
+      }
+    } catch (_) {}
+    return songs;
+  }
+
+  /// Excludes notification sounds, ringtones, alarms and tiny clips.
+  bool _isRealMusic(SongModel audio) {
+    if (audio.isNotification == true || audio.isRingtone == true || audio.isAlarm == true) {
+      return false;
+    }
+    final path = audio.data.toLowerCase();
+    const systemFolders = ['/notifications/', '/ringtones/', '/alarms/', '/ui/', '/audio/ui/'];
+    if (systemFolders.any(path.contains)) return false;
+    return (audio.duration ?? 0) >= 20000; // shorter than 20s: not a song
   }
 
   /// Checks if a file path has a supported audio extension.

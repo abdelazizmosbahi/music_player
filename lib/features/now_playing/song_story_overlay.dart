@@ -1,0 +1,98 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/theme/app_text_styles.dart';
+import '../../data/models/song.dart';
+import '../../services/web_lyrics_sources.dart';
+
+/// Bieberpedia info for a song (null for non-Bieber songs / no page).
+final bieberpediaInfoProvider =
+    FutureProvider.family<BieberpediaInfo?, Song>((ref, song) {
+  return BieberpediaSource.instance.infoFor(song);
+});
+
+/// For Justin Bieber songs: the song's story from Bieberpedia over the cover.
+/// Collapsed = short preview at the bottom; tap to read it all; tap again to
+/// close. Nothing is drawn when there is no description.
+class SongStoryOverlay extends ConsumerStatefulWidget {
+  final Song song;
+  const SongStoryOverlay({super.key, required this.song});
+
+  @override
+  ConsumerState<SongStoryOverlay> createState() => _SongStoryOverlayState();
+}
+
+class _SongStoryOverlayState extends ConsumerState<SongStoryOverlay> {
+  bool _expanded = false;
+
+  @override
+  void didUpdateWidget(covariant SongStoryOverlay old) {
+    super.didUpdateWidget(old);
+    if (old.song.id != widget.song.id) _expanded = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!BieberpediaSource.isBieberSong(widget.song)) return const SizedBox.shrink();
+    final info = ref.watch(bieberpediaInfoProvider(widget.song)).valueOrNull;
+    final text = info?.description;
+    if (text == null || text.isEmpty) return const SizedBox.shrink();
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: GestureDetector(
+        onTap: () => setState(() => _expanded = !_expanded),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+          alignment: Alignment.bottomCenter,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: _expanded
+                  ? [Colors.black.withValues(alpha: 0.82), Colors.black.withValues(alpha: 0.88)]
+                  : [Colors.transparent, Colors.black.withValues(alpha: 0.85)],
+              stops: _expanded ? const [0, 1] : const [0.45, 1],
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (_expanded)
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Text(text, style: _style),
+                  ),
+                )
+              else
+                Text(text, style: _style, maxLines: 3, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  const Icon(Icons.auto_stories_rounded, size: 13, color: Colors.white60),
+                  const SizedBox(width: 5),
+                  Text(
+                    'BIEBERPEDIA · ${_expanded ? 'tap to close' : 'tap to read'}',
+                    style: AppTextStyles.labelSmall.copyWith(
+                      color: Colors.white60,
+                      letterSpacing: 0.8,
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  TextStyle get _style => AppTextStyles.bodySmall.copyWith(
+        color: Colors.white,
+        height: 1.4,
+        fontSize: 13,
+      );
+}

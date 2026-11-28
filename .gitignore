@@ -29,7 +29,6 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
-pubspec.lock
 
 # Symbolication related
 app.*.symbols
@@ -43,8 +42,6 @@ app.*.map.json
 /android/app/release
 
 # Platform directories
-/android/
-/ios/
 /linux/
 /macos/
 /web/
@@ -52,3 +49,11 @@ app.*.map.json
 
 # Node modules
 node_modules/
+
+# Local machine / tooling
+.claude/
+android/local.properties
+*.jks
+*.keystore
+android/key.properties
+android/build/

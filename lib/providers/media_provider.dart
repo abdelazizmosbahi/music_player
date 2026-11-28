@@ -1,12 +1,10 @@
-import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
 import '../data/models/song.dart';
 import '../data/repositories/media_repository.dart';
 import '../data/repositories/favorites_repository.dart';
 import '../data/repositories/playlist_repository.dart';
-import '../data/datasources/lyrics_parser.dart';
-import '../data/models/lyric_line.dart';
+import '../data/models/lyrics_data.dart';
+import '../services/lyrics_service.dart';
 import '../services/audio_handler.dart';
 import '../services/audio_player_service.dart';
 import '../services/lyrics_sync_service.dart';
@@ -98,11 +96,15 @@ final recentlyAddedProvider = FutureProvider<List<Song>>((ref) async {
 });
 
 final mostPlayedProvider = FutureProvider<List<Song>>((ref) async {
+  final sub = MediaRepository.historyChanges.listen((_) => ref.invalidateSelf());
+  ref.onDispose(sub.cancel);
   final repo = ref.watch(mediaRepositoryProvider);
   return repo.getMostPlayed(limit: 20);
 });
 
 final recentlyPlayedProvider = FutureProvider<List<Song>>((ref) async {
+  final sub = MediaRepository.historyChanges.listen((_) => ref.invalidateSelf());
+  ref.onDispose(sub.cancel);
   final repo = ref.watch(mediaRepositoryProvider);
   return repo.getRecentlyPlayed(limit: 20);
 });
@@ -142,48 +144,33 @@ final searchResultsProvider = FutureProvider<List<Song>>((ref) async {
 
 // ─── Lyrics ───────────────────────────────────────────────────
 
-/// Returns the app documents lyrics directory path.
-Future<String> _lyricsDir() async {
-  final dir = await getApplicationDocumentsDirectory();
-  final lyricsDir = Directory('${dir.path}/lyrics');
-  if (!await lyricsDir.exists()) {
-    await lyricsDir.create(recursive: true);
-  }
-  return lyricsDir.path;
-}
-
-/// Returns the .lrc file path for a given song ID in the app docs dir.
-Future<String> savedLyricsPath(String songId) async {
-  final dir = await _lyricsDir();
-  return '$dir/$songId.lrc';
-}
-
-/// Tries to load lyrics from saved (app docs) first, then from .lrc next to audio.
-final currentSongLyricsProvider = FutureProvider<List<LyricLine>>((ref) async {
+/// Lyrics for the currently playing song (embedded tag → .lrc → app storage → online).
+/// Re-runs automatically when the lyrics for that song are saved/edited.
+final currentSongLyricsProvider = StreamProvider<LyricsData>((ref) async* {
   final currentSong = ref.watch(currentSongProvider).valueOrNull;
-  if (currentSong == null) return [];
-
-  // 1. Try saved lyrics in app documents dir
-  try {
-    final savedPath = await savedLyricsPath(currentSong.id);
-    final savedFile = File(savedPath);
-    if (await savedFile.exists()) {
-      final lyrics = await LrcParser.parseFile(savedPath);
-      if (lyrics.isNotEmpty) return lyrics;
+  if (currentSong == null) {
+    yield LyricsData.empty;
+    return;
+  }
+  final service = LyricsService.instance;
+  final cached = service.cached(currentSong.id);
+  if (cached != null) {
+    yield cached;
+  } else {
+    // Wait until the user settles on a song (fast next/previous taps) before
+    // searching online, so we don't flood the lyrics server.
+    var disposed = false;
+    ref.onDispose(() => disposed = true);
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    if (disposed) return;
+    yield await service.getLyrics(currentSong);
+  }
+  await for (final id in service.changes) {
+    if (id == currentSong.id) {
+      yield await service.getLyrics(currentSong);
     }
-  } catch (_) {}
-
-  // 2. Try .lrc file next to the audio file
-  try {
-    final lrcPath = currentSong.filePath
-        .replaceAll(RegExp(r'\.(mp3|m4a|flac|ogg|wav|opus)$'), '.lrc');
-    final lyrics = await LrcParser.parseFile(lrcPath);
-    if (lyrics.isNotEmpty) return lyrics;
-  } catch (_) {}
-
-  return [];
+  }
 });
-
 // ─── Media Scanner State ──────────────────────────────────────
 
 final isScanningProvider = StateProvider<bool>((ref) => false);

@@ -1,15 +1,56 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:rxdart/rxdart.dart';
 import '../data/models/song.dart';
 
 class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
-  final AudioPlayer _player = AudioPlayer();
+  /// Two players that swap roles: [_player] is the one you hear; [_standby]
+  /// preloads the next song so a crossfade can start instantly (no loading,
+  /// no seeking at the switch → no stutter).
+  AudioPlayer _player = AudioPlayer();
+  AudioPlayer _standby = AudioPlayer();
+
   final List<Song> _queue = [];
   int _currentIndex = -1;
   bool _shuffleEnabled = false;
   TrackRepeatMode _repeatMode = TrackRepeatMode.off;
-  final bool _isStub;
+
+  /// Play order: indices into [_queue]. Identity order when shuffle is off,
+  /// a random permutation (starting with the current song) when it's on.
+  List<int> _order = [];
+
+  /// Incremented on every load so stale/interrupted loads can be ignored.
+  int _loadToken = 0;
+
+  /// Consecutive files that failed to load (to avoid skipping forever).
+  int _failures = 0;
+
+  final _random = Random();
+
+  // ─── Crossfade ──────────────────────────────────────────────
+  /// Seconds of overlap between songs (0 = off). Set from Settings.
+  int crossfadeSeconds = 6;
+  bool _crossfading = false;
+  Timer? _fadeTimer;
+  int? _preloadedIndex;
+  String? _preloadedId;
+  bool _preloading = false;
+
+  // ─── Streams that follow whichever player is active ─────────
+  final _position = BehaviorSubject<Duration>.seeded(Duration.zero);
+  final _duration = BehaviorSubject<Duration?>.seeded(null);
+  final _playing = BehaviorSubject<bool>.seeded(false);
+  final _processing = BehaviorSubject<ProcessingState>.seeded(ProcessingState.idle);
+  final _playerState = BehaviorSubject<PlayerState>.seeded(PlayerState(false, ProcessingState.idle));
+  final List<StreamSubscription> _subs = [];
+
+  Stream<Duration> get positionStream => _position.stream;
+  Stream<Duration?> get durationStream => _duration.stream;
+  Stream<bool> get playingStream => _playing.stream;
+  Stream<ProcessingState> get processingStateStream => _processing.stream;
+  Stream<PlayerState> get playerStateStream => _playerState.stream;
 
   /// Broadcast streams for reactive shuffle/repeat state.
   final StreamController<bool> _shuffleController = StreamController<bool>.broadcast();
@@ -17,6 +58,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   Stream<bool> get shuffleStream => _shuffleController.stream;
   Stream<TrackRepeatMode> get repeatStream => _repeatController.stream;
 
+  /// The player currently heard. Don't cache it: it changes after a crossfade.
   AudioPlayer get player => _player;
   List<Song> get songQueue => List.unmodifiable(_queue);
   int get currentIndex => _currentIndex;
@@ -24,40 +66,171 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       ? _queue[_currentIndex]
       : null;
 
-  LocalWaveAudioHandler() : _isStub = false {
+  LocalWaveAudioHandler() {
     _init();
   }
 
   /// Stub handler — does nothing. Used when AudioService.init fails.
-  LocalWaveAudioHandler.stub() : _isStub = true;
+  LocalWaveAudioHandler.stub();
 
   void _init() {
-    // Emit initial state so StreamProviders get a value immediately
     _shuffleController.add(_shuffleEnabled);
     _repeatController.add(_repeatMode);
+    _bind(_player);
+  }
 
-    // Listen to player state changes and broadcast them
-    _player.playbackEventStream.map(_transformEvent).pipe(playbackState);
-
-    // Listen to duration changes
-    _player.durationStream.listen((duration) {
-      if (duration != null) {
-        final currentMediaItem = mediaItem.value;
-        if (currentMediaItem != null) {
-          mediaItem.add(currentMediaItem.copyWith(duration: duration));
+  /// Points all handler streams at [p] (called again after each crossfade).
+  void _bind(AudioPlayer p) {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    _subs
+      ..clear()
+      // listen + add (not pipe): pipe() would lock playbackState.
+      ..add(p.playbackEventStream.listen(
+        (event) => playbackState.add(_transformEvent(event)),
+        onError: (Object e, StackTrace st) {},
+      ))
+      ..add(p.positionStream.listen((pos) {
+        _position.add(pos);
+        _checkCrossfade(pos);
+      }))
+      ..add(p.durationStream.listen((d) {
+        _duration.add(d);
+        final item = mediaItem.value;
+        if (d != null && item != null && item.duration != d) {
+          mediaItem.add(item.copyWith(duration: d));
         }
-      }
-    });
+      }))
+      ..add(p.playingStream.listen(_playing.add))
+      ..add(p.playerStateStream.listen(_playerState.add))
+      ..add(p.processingStateStream.listen((state) {
+        _processing.add(state);
+        if (state == ProcessingState.completed) _onSongComplete();
+      }));
+  }
 
-    // Handle song completion
-    _player.processingStateStream.listen((state) {
-      if (state == ProcessingState.completed) {
-        _onSongComplete();
+  /// The song that will play after the current one (without advancing).
+  Song? get upNext {
+    final i = _peekNext();
+    return i == null ? null : _queue[i];
+  }
+
+  int? _peekNext() {
+    if (_order.length != _queue.length) _rebuildOrder();
+    if (_order.isEmpty || _currentIndex < 0) return null;
+    final pos = _orderPos;
+    if (pos + 1 < _order.length) return _order[pos + 1];
+    return _repeatMode == TrackRepeatMode.all ? _order.first : null;
+  }
+
+  void _checkCrossfade(Duration pos) {
+    if (crossfadeSeconds <= 0 || _crossfading || !_player.playing) return;
+    if (_repeatMode == TrackRepeatMode.one) return;
+    final dur = _player.duration;
+    if (dur == null || dur.inSeconds < crossfadeSeconds * 2 + 10) return;
+    final remaining = dur - pos;
+
+    // ~10s ahead: quietly load the next song into the standby player.
+    if (remaining <= Duration(seconds: crossfadeSeconds + 10) &&
+        _preloadedIndex == null &&
+        !_preloading) {
+      _preloadNext();
+    }
+
+    if (remaining <= Duration(seconds: crossfadeSeconds) &&
+        remaining > const Duration(milliseconds: 300) &&
+        _preloadedIndex != null) {
+      _startCrossfade(remaining);
+    }
+  }
+
+  Future<void> _preloadNext() async {
+    final next = _peekNext();
+    if (next == null) return;
+    _preloading = true;
+    final token = _loadToken;
+    try {
+      await _standby.setVolume(0);
+      await _standby.setLoopMode(LoopMode.off);
+      await _standby.setFilePath(_queue[next].filePath);
+      if (token == _loadToken) {
+        _preloadedIndex = next;
+        _preloadedId = _queue[next].id;
+      }
+    } catch (_) {
+      // Unplayable next file: no crossfade, the normal path will skip it.
+    }
+    _preloading = false;
+  }
+
+  void _clearPreload() {
+    _preloadedIndex = null;
+    _preloadedId = null;
+    if (!_crossfading) _standby.stop();
+  }
+
+  /// Starts the preloaded next song instantly and fades between the two.
+  void _startCrossfade(Duration remaining) {
+    final next = _peekNext();
+    if (next == null ||
+        next != _preloadedIndex ||
+        _queue[next].id != _preloadedId) {
+      _clearPreload(); // queue changed since preloading
+      return;
+    }
+    _crossfading = true;
+    final outgoing = _player;
+    final incoming = _standby;
+
+    incoming.setVolume(0);
+    incoming.play(); // already loaded → starts immediately
+
+    // Swap roles; UI/notification streams follow the new player.
+    _player = incoming;
+    _standby = outgoing;
+    _currentIndex = _nextIndex(wrap: _repeatMode == TrackRepeatMode.all) ?? next;
+    _loadToken++;
+    _failures = 0;
+    _preloadedIndex = null;
+    _preloadedId = null;
+    _lyricLine = null;
+    _bind(incoming);
+    mediaItem.add(_songToMediaItem(_queue[_currentIndex]));
+    _refreshState();
+
+    final totalMs = remaining.inMilliseconds.clamp(500, 15000);
+    final start = DateTime.now();
+    _fadeTimer?.cancel();
+    _fadeTimer = Timer.periodic(const Duration(milliseconds: 40), (t) {
+      final p = (DateTime.now().difference(start).inMilliseconds / totalMs).clamp(0.0, 1.0);
+      incoming.setVolume(p);
+      outgoing.setVolume(1 - p);
+      if (p >= 1) {
+        t.cancel();
+        _fadeTimer = null;
+        outgoing.stop();
+        _crossfading = false;
       }
     });
   }
 
-  /// Maps just_audio PlaybackState to audio_service PlaybackState.
+  /// Stops any crossfade/preload (user skipped / paused / changed queue).
+  void _cancelCrossfade() {
+    _fadeTimer?.cancel();
+    _fadeTimer = null;
+    _crossfading = false;
+    _standby.stop();
+    _preloadedIndex = null;
+    _preloadedId = null;
+    _player.setVolume(1);
+  }
+
+  /// Re-broadcasts the playback state (e.g. after shuffle/repeat changes).
+  void _refreshState() {
+    playbackState.add(_transformEvent(_player.playbackEvent));
+  }
+
   PlaybackState _transformEvent(PlaybackEvent event) {
     return PlaybackState(
       controls: [
@@ -78,6 +251,12 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       bufferedPosition: _player.bufferedPosition,
       speed: _player.speed,
       queueIndex: _currentIndex,
+      shuffleMode: _shuffleEnabled ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,
+      repeatMode: switch (_repeatMode) {
+        TrackRepeatMode.off => AudioServiceRepeatMode.none,
+        TrackRepeatMode.all => AudioServiceRepeatMode.all,
+        TrackRepeatMode.one => AudioServiceRepeatMode.one,
+      },
     );
   }
 
@@ -96,15 +275,24 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
+  /// Current lyric line shown in the notification instead of the artist.
+  String? _lyricLine;
+
   /// Converts a Song to a MediaItem for audio_service.
-  MediaItem _songToMediaItem(Song song) {
-    final artUri = song.id.isNotEmpty
-        ? Uri.parse('content://media/external/audio/media/${song.id}/albumart')
-        : null;
+  /// When [lyricLine] is set it replaces the artist line, so the current
+  /// lyric appears in the notification shade and on the lock screen.
+  MediaItem _songToMediaItem(Song song, {String? lyricLine}) {
+    Uri? artUri;
+    if (song.albumArtPath != null && song.albumArtPath!.isNotEmpty) {
+      artUri = Uri.file(song.albumArtPath!);
+    } else if (song.id.isNotEmpty) {
+      artUri = Uri.parse('content://media/external/audio/media/${song.id}/albumart');
+    }
+    final showLyric = lyricLine != null && lyricLine.trim().isNotEmpty;
     return MediaItem(
       id: song.filePath,
       title: song.title,
-      artist: song.artist,
+      artist: showLyric ? lyricLine : song.artist,
       album: song.album,
       duration: song.duration,
       artUri: artUri,
@@ -112,22 +300,72 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
         'id': song.id,
         'filePath': song.filePath,
         'albumArtPath': song.albumArtPath,
+        'artist': song.artist,
       },
     );
   }
 
+  /// Shows [line] in the media notification / lock screen (null = artist).
+  void setLyricLine(String? line) {
+    if (line == _lyricLine) return;
+    _lyricLine = line;
+    final song = currentSong;
+    if (song != null) {
+      final item = _songToMediaItem(song, lyricLine: line);
+      final d = _player.duration;
+      mediaItem.add(d != null ? item.copyWith(duration: d) : item);
+    }
+  }
+
+  void _publishQueue() => queue.add(_queue.map(_songToMediaItem).toList());
+
+  // ─── Play order (shuffle) ───────────────────────────────────
+
+  void _rebuildOrder() {
+    final n = _queue.length;
+    if (!_shuffleEnabled) {
+      _order = List.generate(n, (i) => i);
+      return;
+    }
+    final rest = [for (var i = 0; i < n; i++) if (i != _currentIndex) i]..shuffle(_random);
+    _order = [if (_currentIndex >= 0 && _currentIndex < n) _currentIndex, ...rest];
+  }
+
+  int get _orderPos => _order.indexOf(_currentIndex);
+
+  int? _nextIndex({required bool wrap}) {
+    if (_order.length != _queue.length) _rebuildOrder();
+    if (_order.isEmpty) return null;
+    final pos = _orderPos;
+    if (pos + 1 < _order.length) return _order[pos + 1];
+    if (!wrap) return null;
+    // Wrapped around: reshuffle for the next pass.
+    if (_shuffleEnabled) {
+      _order.shuffle(_random);
+    }
+    return _order.first;
+  }
+
+  int? _prevIndex({required bool wrap}) {
+    if (_order.length != _queue.length) _rebuildOrder();
+    if (_order.isEmpty) return null;
+    final pos = _orderPos;
+    if (pos > 0) return _order[pos - 1];
+    return wrap ? _order.last : null;
+  }
+
   // ─── Public API ─────────────────────────────────────────────
 
-  /// Sets the queue and optionally starts playing from a given index.
+  /// Sets the queue and starts playing from [startIndex].
   Future<void> setQueue(List<Song> songs, {int startIndex = 0}) async {
-    _queue.clear();
-    _queue.addAll(songs);
+    if (songs.isEmpty) return;
+    _queue
+      ..clear()
+      ..addAll(songs);
     _currentIndex = startIndex.clamp(0, songs.length - 1);
-
-    // Update the audio_service queue
-    final mediaItems = songs.map(_songToMediaItem).toList();
-    queue.add(mediaItems);
-
+    _failures = 0;
+    _rebuildOrder();
+    _publishQueue();
     await _playCurrent();
   }
 
@@ -135,39 +373,40 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> playSong(Song song, {List<Song>? fromList}) async {
     final songs = fromList ?? [song];
     final index = songs.indexWhere((s) => s.id == song.id);
-
     await setQueue(songs, startIndex: index >= 0 ? index : 0);
   }
 
-  /// Adds a song to play next in the queue.
+  /// Adds a song to play right after the current one (also when shuffling).
   Future<void> addPlayNext(Song song) async {
     final insertIndex = _currentIndex + 1;
     _queue.insert(insertIndex, song);
-
-    final mediaItems = _queue.map(_songToMediaItem).toList();
-    queue.add(mediaItems);
+    _order = [for (final i in _order) i >= insertIndex ? i + 1 : i];
+    final pos = _orderPos;
+    _order.insert(pos + 1, insertIndex);
+    _publishQueue();
   }
 
   /// Adds a song to the end of the queue.
   Future<void> addToQueue(Song song) async {
     _queue.add(song);
-    final mediaItems = _queue.map(_songToMediaItem).toList();
-    queue.add(mediaItems);
+    _order.add(_queue.length - 1);
+    _publishQueue();
   }
 
   /// Removes a song from the queue at the given index.
   Future<void> removeFromQueue(int index) async {
     if (index < 0 || index >= _queue.length) return;
-
     _queue.removeAt(index);
+    _order = [
+      for (final i in _order)
+        if (i != index) i > index ? i - 1 : i,
+    ];
     if (index < _currentIndex) {
       _currentIndex--;
     } else if (index == _currentIndex && _currentIndex >= _queue.length) {
       _currentIndex = _queue.length - 1;
     }
-
-    final mediaItems = _queue.map(_songToMediaItem).toList();
-    queue.add(mediaItems);
+    _publishQueue();
   }
 
   /// Reorders a song within the queue.
@@ -175,26 +414,30 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     if (oldIndex < 0 || oldIndex >= _queue.length) return;
     if (newIndex < 0 || newIndex >= _queue.length) return;
 
-    final song = _queue.removeAt(oldIndex);
-    _queue.insert(newIndex, song);
-
-    // Update current index
-    if (oldIndex == _currentIndex) {
-      _currentIndex = newIndex;
-    } else if (oldIndex < _currentIndex && newIndex >= _currentIndex) {
-      _currentIndex--;
-    } else if (oldIndex > _currentIndex && newIndex <= _currentIndex) {
-      _currentIndex++;
+    // Map every old index to its new position so the play order survives.
+    final positions = List.generate(_queue.length, (i) => i);
+    final moved = positions.removeAt(oldIndex);
+    positions.insert(newIndex, moved);
+    final newPosOf = List.filled(_queue.length, 0);
+    for (var p = 0; p < positions.length; p++) {
+      newPosOf[positions[p]] = p;
     }
 
-    final mediaItems = _queue.map(_songToMediaItem).toList();
-    queue.add(mediaItems);
+    final song = _queue.removeAt(oldIndex);
+    _queue.insert(newIndex, song);
+    _currentIndex = newPosOf[_currentIndex];
+    _order = _shuffleEnabled
+        ? [for (final i in _order) newPosOf[i]]
+        : List.generate(_queue.length, (i) => i);
+    _publishQueue();
   }
 
   /// Clears the queue and stops playback.
   Future<void> clearQueue() async {
     _queue.clear();
+    _order = [];
     _currentIndex = -1;
+    _loadToken++;
     await _player.stop();
     queue.add(<MediaItem>[]);
     mediaItem.add(null);
@@ -206,10 +449,15 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> play() => _player.play();
 
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> pause() {
+    _cancelCrossfade();
+    return _player.pause();
+  }
 
   @override
   Future<void> stop() async {
+    _cancelCrossfade();
+    _loadToken++;
     await _player.stop();
     await super.stop();
   }
@@ -217,21 +465,13 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> seek(Duration position) => _player.seek(position);
 
+  /// User pressed next: always moves on (repeat-one only loops on completion).
   @override
   Future<void> skipToNext() async {
-    if (_repeatMode == TrackRepeatMode.one) {
-      await _player.seek(Duration.zero);
-      await _player.play();
-      return;
-    }
-
-    if (_currentIndex < _queue.length - 1) {
-      _currentIndex++;
-      await _playCurrent();
-    } else if (_repeatMode == TrackRepeatMode.all) {
-      _currentIndex = 0;
-      await _playCurrent();
-    }
+    final next = _nextIndex(wrap: true);
+    if (next == null) return;
+    _currentIndex = next;
+    await _playCurrent();
   }
 
   @override
@@ -240,14 +480,13 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       await _player.seek(Duration.zero);
       return;
     }
-
-    if (_currentIndex > 0) {
-      _currentIndex--;
-      await _playCurrent();
-    } else if (_repeatMode == TrackRepeatMode.all) {
-      _currentIndex = _queue.length - 1;
-      await _playCurrent();
+    final prev = _prevIndex(wrap: true);
+    if (prev == null) {
+      await _player.seek(Duration.zero);
+      return;
     }
+    _currentIndex = prev;
+    await _playCurrent();
   }
 
   @override
@@ -260,28 +499,38 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
-    _shuffleEnabled = shuffleMode == AudioServiceShuffleMode.all;
-    _player.setShuffleModeEnabled(_shuffleEnabled);
+    _shuffleEnabled = shuffleMode != AudioServiceShuffleMode.none;
+    _rebuildOrder();
     _shuffleController.add(_shuffleEnabled);
+    _refreshState();
+  }
+
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
+    _repeatMode = switch (repeatMode) {
+      AudioServiceRepeatMode.none => TrackRepeatMode.off,
+      AudioServiceRepeatMode.one => TrackRepeatMode.one,
+      _ => TrackRepeatMode.all,
+    };
+    await _applyRepeat();
   }
 
   /// Cycles through repeat modes: off -> all -> one -> off.
   void cycleTrackRepeatMode() {
-    switch (_repeatMode) {
-      case TrackRepeatMode.off:
-        _repeatMode = TrackRepeatMode.all;
-        _player.setLoopMode(LoopMode.all);
-        break;
-      case TrackRepeatMode.all:
-        _repeatMode = TrackRepeatMode.one;
-        _player.setLoopMode(LoopMode.one);
-        break;
-      case TrackRepeatMode.one:
-        _repeatMode = TrackRepeatMode.off;
-        _player.setLoopMode(LoopMode.off);
-        break;
-    }
+    _repeatMode = switch (_repeatMode) {
+      TrackRepeatMode.off => TrackRepeatMode.all,
+      TrackRepeatMode.all => TrackRepeatMode.one,
+      TrackRepeatMode.one => TrackRepeatMode.off,
+    };
+    _applyRepeat();
+  }
+
+  Future<void> _applyRepeat() async {
+    // The player only ever holds one song, so only "repeat one" uses its loop
+    // mode; "repeat all" is handled by wrapping around the queue.
+    await _player.setLoopMode(_repeatMode == TrackRepeatMode.one ? LoopMode.one : LoopMode.off);
     _repeatController.add(_repeatMode);
+    _refreshState();
   }
 
   TrackRepeatMode get repeatMode => _repeatMode;
@@ -289,73 +538,90 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
   // ─── Private helpers ────────────────────────────────────────
 
-  Future<void> _playCurrent() async {
+  Future<void> _playCurrent({bool keepCrossfade = false}) async {
     if (_currentIndex < 0 || _currentIndex >= _queue.length) return;
+    if (!keepCrossfade) _cancelCrossfade();
 
+    final token = ++_loadToken;
     final song = _queue[_currentIndex];
+    _lyricLine = null;
     mediaItem.add(_songToMediaItem(song));
+    _refreshState();
 
     try {
       await _player.setFilePath(song.filePath);
-      await _player.play();
-    } catch (e) {
-      // If the file can't be played, try to skip to next
-      if (_currentIndex < _queue.length - 1) {
-        await skipToNext();
+      if (token != _loadToken) return; // a newer skip already took over
+      _failures = 0;
+      // Don't await: play() only completes when playback stops.
+      unawaited(_player.play());
+    } on PlayerInterruptedException {
+      // Interrupted by a newer load (fast next/previous taps) — not an error.
+      return;
+    } catch (_) {
+      if (token != _loadToken) return;
+      // Genuinely unplayable file: skip it, but never loop forever.
+      _failures++;
+      if (_failures < _queue.length) {
+        final next = _nextIndex(wrap: _repeatMode == TrackRepeatMode.all);
+        if (next != null && next != _currentIndex) {
+          _currentIndex = next;
+          await _playCurrent();
+        }
       }
     }
   }
 
   void _onSongComplete() {
-    if (_repeatMode == TrackRepeatMode.one) {
+    if (_repeatMode == TrackRepeatMode.one) return; // LoopMode.one handles it
+    final next = _nextIndex(wrap: _repeatMode == TrackRepeatMode.all);
+    if (next == null) {
+      // End of the queue: stop at the start of the last song.
+      _player.pause();
       _player.seek(Duration.zero);
-      _player.play();
-    } else {
-      skipToNext();
+      return;
+    }
+    _currentIndex = next;
+    _playCurrent();
+  }
+
+  /// App swiped away from recents: keep the music going (like Spotify).
+  /// Only shut down if nothing is playing.
+  @override
+  Future<void> onTaskRemoved() async {
+    if (!_player.playing) {
+      await stop();
     }
   }
 
   @override
-  Future<void> onTaskRemoved() async {
-    await stop();
-    await super.onTaskRemoved();
-  }
-
-  @override
-  Future<void> onCustomAction(String name, dynamic args) async {
+  Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
     switch (name) {
       case 'setShuffleMode':
-        final enabled = (args as Map<String, dynamic>)['enabled'] as bool;
+        final enabled = extras!['enabled'] as bool;
         await setShuffleMode(enabled ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none);
         break;
       case 'cycleRepeatMode':
         cycleTrackRepeatMode();
         break;
       case 'addPlayNext':
-        final song = (args as Map<String, dynamic>)['song'] as Song;
-        await addPlayNext(song);
+        await addPlayNext(extras!['song'] as Song);
         break;
       case 'addToQueue':
-        final song = (args as Map<String, dynamic>)['song'] as Song;
-        await addToQueue(song);
+        await addToQueue(extras!['song'] as Song);
         break;
       case 'updateSongInfo':
-        final updated = (args as Map<String, dynamic>)['song'] as Song;
-        _updateSongInQueue(updated);
+        _updateSongInQueue(extras!['song'] as Song);
         break;
     }
   }
 
   /// Updates a song's metadata in the in-memory queue and refreshes media item.
   void _updateSongInQueue(Song updated) {
-    if (_currentIndex >= 0 && _currentIndex < _queue.length && _queue[_currentIndex].id == updated.id) {
-      _queue[_currentIndex] = updated;
-      mediaItem.add(_songToMediaItem(updated));
-    } else {
-      for (int i = 0; i < _queue.length; i++) {
-        if (_queue[i].id == updated.id) {
-          _queue[i] = updated;
-          break;
+    for (var i = 0; i < _queue.length; i++) {
+      if (_queue[i].id == updated.id) {
+        _queue[i] = updated;
+        if (i == _currentIndex) {
+          mediaItem.add(_songToMediaItem(updated, lyricLine: _lyricLine));
         }
       }
     }

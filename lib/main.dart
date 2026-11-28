@@ -4,13 +4,21 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
+import 'core/constants.dart';
 import 'providers/media_provider.dart';
 import 'services/audio_handler.dart';
 import 'services/audio_player_service.dart';
+import 'services/lock_screen_lyrics.dart';
+import 'services/lock_screen_player_controller.dart';
+import 'services/vinyl_bubble_controller.dart';
 
 /// Global audio service instance — starts as stub, upgraded after init.
 late AudioPlayerService audioService;
+
+/// Set when the background audio service failed to start (shown in Settings).
+String? audioInitError;
 
 /// Global provider container so we can update audio service after init.
 late final ProviderContainer _container;
@@ -28,7 +36,6 @@ Future<void> main() async {
 
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
   ]);
 
   // Start with a stub so the UI can render immediately.
@@ -59,18 +66,36 @@ Future<void> _initAudioService() async {
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'com.localwave.audio',
         androidNotificationChannelName: 'LocalWave Music',
-        androidNotificationOngoing: true,
-        androidStopForegroundOnPause: true,
+        androidNotificationChannelDescription: 'Playback controls and lyrics',
+        // Keep the notification (and lock-screen player) visible while paused.
+        androidNotificationOngoing: false,
+        androidStopForegroundOnPause: false,
         androidNotificationIcon: 'drawable/notification_icon',
+        androidShowNotificationBadge: false,
         fastForwardInterval: Duration(seconds: 10),
         rewindInterval: Duration(seconds: 10),
       ),
     ).timeout(const Duration(seconds: 15));
 
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      audioHandler.crossfadeSeconds = prefs.getInt(AppConstants.keyCrossfadeDuration) ?? 6;
+    } catch (_) {}
+
     audioService = AudioPlayerService(audioHandler);
     _container.read(audioServiceReadyProvider.notifier).setReady(audioService);
-  } catch (e) {
-    debugPrint('AudioService init failed: $e');
-    // Keep using the stub — app works, just no playback.
+
+    // Current lyric line in the notification + lock screen.
+    LockScreenLyrics(audioHandler).start();
+    // Full-screen player over the lock screen.
+    LockScreenPlayerController.init(audioHandler);
+    // Floating vinyl bubble over other apps.
+    VinylBubbleController.init(audioHandler);
+  } catch (e, st) {
+    // Without this, playback still works but there is NO notification /
+    // lock-screen player. Usually means MainActivity is not an
+    // AudioServiceActivity or the manifest is missing the AudioService entry.
+    debugPrint('AudioService init failed: $e\n$st');
+    audioInitError = e.toString();
   }
 }
