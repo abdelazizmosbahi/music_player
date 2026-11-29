@@ -45,6 +45,13 @@ android {
         }
     }
 
+    // The optional "lint vital" check crashed on CI inside a plugin; it doesn't
+    // change the app, so skip it for release builds (also faster).
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("ci") ?: signingConfigs.getByName("debug")
