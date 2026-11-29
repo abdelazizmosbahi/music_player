@@ -100,8 +100,11 @@ class LyricsService {
   Future<LyricsData> getLyrics(Song song, {bool allowOnline = true}) {
     final hit = _cache[song.id];
     if (hit != null) return Future.value(hit);
-    return _inflight[song.id] ??= _load(song, allowOnline).whenComplete(() {
-      _inflight.remove(song.id);
+    // Separate in-flight lookups for offline (background) and online (opened)
+    // requests, so an opened screen never receives the offline "not found".
+    final key = '${song.id}|$allowOnline';
+    return _inflight[key] ??= _load(song, allowOnline).whenComplete(() {
+      _inflight.remove(key);
     });
   }
 
@@ -150,6 +153,8 @@ class LyricsService {
       }
     }
 
+    // Didn't look online (data saver / background): don't remember "no lyrics".
+    if (!allowOnline || !settings.autoFetch) return LyricsData.empty;
     // Rate-limited / offline: don't remember "no lyrics", retry next time.
     if (_networkProblem) return LyricsData.empty;
     // Genuinely not found: remember for this session only.

@@ -245,6 +245,19 @@ class MainActivity : AudioServiceActivity() {
                         result.success(null)
                     }
 
+                    "widgetUpdate" -> {
+                        LocalWaveWidgets.update(
+                            applicationContext,
+                            call.argument<String>("title") ?: "",
+                            call.argument<String>("artist") ?: "",
+                            call.argument<String>("line") ?: "",
+                            call.argument<Boolean>("playing") ?: false,
+                            call.argument<ByteArray>("art"),
+                            call.argument<Boolean>("clearArt") == true,
+                        )
+                        result.success(null)
+                    }
+
                     // ─── Floating vinyl bubble ─────────────────────
                     "bubbleUpdate" -> {
                         VinylBubble.update(

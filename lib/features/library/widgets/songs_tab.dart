@@ -1,10 +1,136 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../data/models/song.dart';
 import '../../../providers/media_provider.dart';
 import '../../../shared_widgets/song_tile.dart';
+import '../../playlists/add_to_playlist_sheet.dart';
+
+// ─── Sorting ───────────────────────────────────────────────────
+
+enum SongSortField {
+  title('Title', Icons.sort_by_alpha_rounded),
+  artist('Artist', Icons.person_rounded),
+  album('Album', Icons.album_rounded),
+  duration('Length', Icons.timer_outlined),
+  dateAdded('Date added', Icons.calendar_today_rounded),
+  plays('Most played', Icons.trending_up_rounded);
+
+  const SongSortField(this.label, this.icon);
+  final String label;
+  final IconData icon;
+
+  /// Alphabet sidebar only makes sense for text sorts.
+  bool get alphabetical => this == title || this == artist || this == album;
+}
+
+class SongSort {
+  final SongSortField field;
+  final bool ascending;
+  const SongSort(this.field, this.ascending);
+}
+
+class SongSortNotifier extends StateNotifier<SongSort> {
+  SongSortNotifier() : super(const SongSort(SongSortField.title, true)) {
+    SharedPreferences.getInstance().then((p) {
+      final f = SongSortField.values.where((v) => v.name == p.getString(_kField));
+      if (mounted && f.isNotEmpty) state = SongSort(f.first, p.getBool(_kAsc) ?? true);
+    });
+  }
+  static const _kField = 'songs_sort_field';
+  static const _kAsc = 'songs_sort_asc';
+
+  Future<void> set(SongSort s) async {
+    state = s;
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kField, s.field.name);
+    await p.setBool(_kAsc, s.ascending);
+  }
+}
+
+final songSortProvider = StateNotifierProvider<SongSortNotifier, SongSort>((ref) => SongSortNotifier());
+
+List<Song> sortSongs(List<Song> songs, SongSort sort) {
+  int cmpText(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
+  final list = [...songs];
+  list.sort((a, b) {
+    final r = switch (sort.field) {
+      SongSortField.title => cmpText(a.title, b.title),
+      SongSortField.artist => cmpText(a.artist, b.artist) != 0 ? cmpText(a.artist, b.artist) : cmpText(a.title, b.title),
+      SongSortField.album => cmpText(a.album, b.album) != 0 ? cmpText(a.album, b.album) : cmpText(a.title, b.title),
+      SongSortField.duration => a.duration.compareTo(b.duration),
+      SongSortField.dateAdded => a.dateAdded.compareTo(b.dateAdded),
+      SongSortField.plays => a.playCount.compareTo(b.playCount),
+    };
+    return sort.ascending ? r : -r;
+  });
+  return list;
+}
+
+Future<void> showSongSortSheet(BuildContext context, WidgetRef ref) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true, // size to content (the default height cap caused an overflow)
+    backgroundColor: AppColors.card,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    builder: (ctx) => Consumer(builder: (ctx, ref, _) {
+      final s = ref.watch(songSortProvider);
+      return SafeArea(
+        child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 12, 4),
+              child: Row(
+                children: [
+                  Text('Sort songs by', style: AppTextStyles.headingSmall),
+                  const Spacer(),
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: true, icon: Icon(Icons.arrow_upward_rounded, size: 18), label: Text('Asc')),
+                      ButtonSegment(value: false, icon: Icon(Icons.arrow_downward_rounded, size: 18), label: Text('Desc')),
+                    ],
+                    selected: {s.ascending},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (v) => ref.read(songSortProvider.notifier).set(SongSort(s.field, v.first)),
+                  ),
+                ],
+              ),
+            ),
+            for (final f in SongSortField.values)
+              ListTile(
+                leading: Icon(f.icon, color: f == s.field ? AppColors.accent : AppColors.textSecondary),
+                title: Text(f.label,
+                    style: TextStyle(color: f == s.field ? AppColors.accent : AppColors.textPrimary)),
+                trailing: f == s.field ? const Icon(Icons.check_rounded, color: AppColors.accent) : null,
+                onTap: () {
+                  // Sensible default direction per field (newest/longest/most first).
+                  final asc = f == s.field ? s.ascending : f.alphabetical;
+                  ref.read(songSortProvider.notifier).set(SongSort(f, asc));
+                  Navigator.pop(ctx);
+                },
+              ),
+            const SizedBox(height: 8),
+          ],
+        )),
+      );
+    }),
+  );
+}
+
+// ─── Songs tab ─────────────────────────────────────────────────
+
+const double _kTileHeight = 64;
+const double _kHeaderHeight = 32;
+
+class _Row {
+  final String? header; // section letter, or null for a song row
+  final int songIndex;
+  const _Row.header(this.header) : songIndex = -1;
+  const _Row.song(this.songIndex) : header = null;
+}
 
 class SongsTab extends ConsumerStatefulWidget {
   const SongsTab({super.key});
@@ -14,266 +140,320 @@ class SongsTab extends ConsumerStatefulWidget {
 }
 
 class _SongsTabState extends ConsumerState<SongsTab> {
-  final ScrollController _scrollController = ScrollController();
-  final Map<String, double> _sectionOffsets = {};
-  String _currentLetter = '';
-  bool _isDraggingIndex = false;
+  final ScrollController _scroll = ScrollController();
+  final Set<String> _selected = {};
+  bool get _selecting => _selected.isNotEmpty;
+
+  // Cached layout (recomputed only when songs or sort change).
+  List<Song>? _sourceRef;
+  SongSort? _sortRef;
+  List<Song> _sorted = const [];
+  List<_Row> _rows = const [];
+  Map<String, double> _offsets = const {};
+  List<String> _letters = const [];
+
+  String? _dragLetter;
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  void _scrollToLetter(String letter) {
-    final offset = _sectionOffsets[letter];
-    if (offset != null && _scrollController.hasClients) {
-      _scrollController.animateTo(
-        offset,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-      );
-    }
+  String _letterOf(Song s, SongSortField f) {
+    final text = switch (f) {
+      SongSortField.artist => s.artist,
+      SongSortField.album => s.album,
+      _ => s.title,
+    };
+    final first = text.trim().isEmpty ? '#' : text.trim()[0].toUpperCase();
+    return RegExp(r'^[A-Z]$').hasMatch(first) ? first : '#';
   }
 
-  Map<String, List<Song>> _groupByLetter(List<Song> songs) {
-    final sorted = List<Song>.from(songs)
-      ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-
-    final groups = <String, List<Song>>{};
-    for (final song in sorted) {
-      final first = song.title[0].toUpperCase();
-      final letter = RegExp(r'^[A-Z]$').hasMatch(first) ? first : '#';
-      groups.putIfAbsent(letter, () => []).add(song);
+  void _layout(List<Song> songs, SongSort sort) {
+    if (identical(songs, _sourceRef) && identical(sort, _sortRef)) return;
+    _sourceRef = songs;
+    _sortRef = sort;
+    _sorted = sortSongs(songs, sort);
+    final rows = <_Row>[];
+    final offsets = <String, double>{};
+    final letters = <String>[];
+    double y = 0;
+    String? current;
+    for (var i = 0; i < _sorted.length; i++) {
+      if (sort.field.alphabetical) {
+        final l = _letterOf(_sorted[i], sort.field);
+        if (l != current) {
+          current = l;
+          rows.add(_Row.header(l));
+          offsets[l] = y;
+          letters.add(l);
+          y += _kHeaderHeight;
+        }
+      }
+      rows.add(_Row.song(i));
+      y += _kTileHeight;
     }
-    return groups;
+    _rows = rows;
+    _offsets = offsets;
+    _letters = letters;
   }
+
+  void _jumpTo(String letter) {
+    final y = _offsets[letter];
+    if (y == null || !_scroll.hasClients) return;
+    _scroll.jumpTo(y.clamp(0.0, _scroll.position.maxScrollExtent)); // instant
+  }
+
+  void _toggle(Song s) => setState(() {
+        if (!_selected.remove(s.id)) _selected.add(s.id);
+      });
+
+  List<Song> get _selectedSongs => _sorted.where((s) => _selected.contains(s.id)).toList();
 
   @override
   Widget build(BuildContext context) {
     final songsAsync = ref.watch(allSongsProvider);
+    final sort = ref.watch(songSortProvider);
+    final current = ref.watch(currentSongProvider).valueOrNull;
 
     return songsAsync.when(
       data: (songs) {
         if (songs.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.music_note_rounded, size: 48,
-                  color: AppColors.textTertiary.withOpacity(0.5)),
-                const SizedBox(height: 12),
-                Text('No songs found', style: AppTextStyles.bodyMediumSecondary),
-              ],
-            ),
-          );
+          return Center(child: Text('No songs found', style: AppTextStyles.bodyMediumSecondary));
         }
+        _layout(songs, sort);
+        final showIndex = sort.field.alphabetical && _letters.length > 1;
 
-        final grouped = _groupByLetter(songs);
-        final letters = grouped.keys.toList();
-        final totalItems = songs.length;
-
-        // Pre-calculate offsets after first frame
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _calculateOffsets(grouped, letters);
-        });
-
-        return Stack(
-          children: [
-            // Main list with section headers
-            NotificationListener<ScrollNotification>(
-              onNotification: (notification) {
-                if (_isDraggingIndex) return false;
-                _updateCurrentLetter();
-                return false;
-              },
-              child: ListView.builder(
-                controller: _scrollController,
-                padding: const EdgeInsets.only(bottom: 140, right: 28),
-                itemCount: totalItems + letters.length, // + section headers
-                itemBuilder: (context, flatIndex) {
-                  // Calculate which section and which item
-                  int remaining = flatIndex;
-                  for (final letter in letters) {
-                    final headerIdx = 0; // headers count before this
-                    if (remaining == 0) {
-                      // This is a section header
-                      return _buildSectionHeader(letter);
-                    }
-                    remaining--;
-                    final groupSize = grouped[letter]!.length;
-                    if (remaining < groupSize) {
-                      return SongTile(
-                        song: grouped[letter]![remaining],
-                        index: _getGlobalIndex(grouped, letters, letter, remaining),
-                        showIndex: false,
-                        onTap: () {
-                          final allSongsSorted = List<Song>.from(songs)
-                            ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-                          final globalIdx = _getGlobalIndex(grouped, letters, letter, remaining);
-                          ref.read(audioServiceProvider).playSong(
-                            allSongsSorted[globalIdx],
-                            fromList: allSongsSorted,
-                          );
-                        },
-                      );
-                    }
-                    remaining -= groupSize;
-                  }
-                  return const SizedBox.shrink();
-                },
+        return PopScope(
+          canPop: !_selecting,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _selecting) setState(_selected.clear);
+          },
+          child: Column(
+            children: [
+              _selecting ? _buildSelectionBar() : _buildSortBar(sort, songs.length),
+              Expanded(
+                child: Stack(
+                  children: [
+                    ListView.builder(
+                      controller: _scroll,
+                      padding: EdgeInsets.only(bottom: 140, right: showIndex ? 44 : 0),
+                      itemCount: _rows.length,
+                      itemBuilder: (context, i) {
+                        final row = _rows[i];
+                        if (row.header != null) return _buildHeader(row.header!);
+                        final song = _sorted[row.songIndex];
+                        final selected = _selected.contains(song.id);
+                        return SizedBox(
+                          height: _kTileHeight,
+                          child: Container(
+                            color: selected ? AppColors.accent.withValues(alpha: 0.12) : null,
+                            child: SongTile(
+                              song: song,
+                              isPlaying: current?.id == song.id,
+                              trailing: _selecting
+                                  ? Icon(
+                                      selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                                      color: selected ? AppColors.accent : AppColors.textTertiary,
+                                    )
+                                  : null,
+                              onLongPress: () => _toggle(song),
+                              onTap: () {
+                                if (_selecting) {
+                                  _toggle(song);
+                                } else {
+                                  ref.read(audioServiceProvider).playSong(song, fromList: _sorted);
+                                }
+                              },
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    if (showIndex)
+                      Positioned(
+                        right: 2,
+                        top: 4,
+                        bottom: 140,
+                        child: _AlphabetBar(
+                          letters: _letters,
+                          onLetter: (l) {
+                            setState(() => _dragLetter = l);
+                            _jumpTo(l);
+                          },
+                          onEnd: () => setState(() => _dragLetter = null),
+                        ),
+                      ),
+                    if (_dragLetter != null)
+                      Center(
+                        child: Container(
+                          width: 104,
+                          height: 104,
+                          decoration: BoxDecoration(
+                            color: AppColors.accent.withValues(alpha: 0.92),
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(_dragLetter!,
+                              style: const TextStyle(fontSize: 52, fontWeight: FontWeight.w800, color: Colors.black)),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-
-            // Alphabet index
-            Positioned(
-              right: 2,
-              top: 0,
-              bottom: 0,
-              child: _AlphabetIndex(
-                letters: letters,
-                onLetterTap: (letter) {
-                  _scrollToLetter(letter);
-                },
-                onDragStart: () => _isDraggingIndex = true,
-                onDragUpdate: (letter) {
-                  _scrollToLetter(letter);
-                },
-                onDragEnd: () => _isDraggingIndex = false,
-                currentLetter: _currentLetter,
-              ),
-            ),
-          ],
+            ],
+          ),
         );
       },
-      loading: () => const Center(
-        child: CircularProgressIndicator(color: AppColors.accent),
-      ),
-      error: (e, _) => Center(
-        child: Text('Error loading songs', style: AppTextStyles.bodyMediumSecondary),
+      loading: () => const Center(child: CircularProgressIndicator(color: AppColors.accent)),
+      error: (e, _) => Center(child: Text('Error loading songs', style: AppTextStyles.bodyMediumSecondary)),
+    );
+  }
+
+  Widget _buildSortBar(SongSort sort, int count) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 2),
+      child: Row(
+        children: [
+          Text('$count songs', style: AppTextStyles.bodySmallSecondary),
+          const Spacer(),
+          TextButton.icon(
+            onPressed: () => showSongSortSheet(context, ref),
+            icon: Icon(sort.ascending ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded, size: 16),
+            label: Text(sort.field.label),
+            style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
+          ),
+          IconButton(
+            tooltip: 'Shuffle all',
+            onPressed: () {
+              final shuffled = [..._sorted]..shuffle();
+              ref.read(audioServiceProvider).playAll(shuffled);
+            },
+            icon: const Icon(Icons.shuffle_rounded, color: AppColors.accent),
+          ),
+        ],
       ),
     );
   }
 
-  void _calculateOffsets(Map<String, List<Song>> grouped, List<String> letters) {
-    if (!_scrollController.hasClients) return;
-    double offset = 0;
-    final itemHeight = 64.0; // approximate song tile height
-    final headerHeight = 36.0;
-    for (final letter in letters) {
-      _sectionOffsets[letter] = offset;
-      offset += headerHeight + grouped[letter]!.length * itemHeight;
-    }
-  }
-
-  void _updateCurrentLetter() {
-    if (!_scrollController.hasClients) return;
-    final pos = _scrollController.offset;
-    String closest = '';
-    double minDist = double.infinity;
-    for (final entry in _sectionOffsets.entries) {
-      final dist = (entry.value - pos).abs();
-      if (dist < minDist) {
-        minDist = dist;
-        closest = entry.key;
-      }
-    }
-    if (closest.isNotEmpty && closest != _currentLetter) {
-      setState(() => _currentLetter = closest);
-    }
-  }
-
-  int _getGlobalIndex(Map<String, List<Song>> grouped, List<String> letters, String letter, int localIndex) {
-    int global = 0;
-    for (final l in letters) {
-      if (l == letter) return global + localIndex;
-      global += grouped[l]!.length;
-    }
-    return global;
-  }
-
-  Widget _buildSectionHeader(String letter) {
+  Widget _buildSelectionBar() {
+    final audio = ref.read(audioServiceProvider);
     return Container(
-      height: 36,
+      color: AppColors.surfaceElevated,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(
+        children: [
+          IconButton(onPressed: () => setState(_selected.clear), icon: const Icon(Icons.close_rounded)),
+          Text('${_selected.length} selected', style: AppTextStyles.labelLarge),
+          const Spacer(),
+          IconButton(
+            tooltip: 'Select all',
+            onPressed: () => setState(() => _selected.addAll(_sorted.map((s) => s.id))),
+            icon: const Icon(Icons.select_all_rounded),
+          ),
+          IconButton(
+            tooltip: 'Play',
+            onPressed: () {
+              audio.playAll(_selectedSongs);
+              setState(_selected.clear);
+            },
+            icon: const Icon(Icons.play_arrow_rounded),
+          ),
+          IconButton(
+            tooltip: 'Add to queue',
+            onPressed: () {
+              for (final s in _selectedSongs) {
+                audio.addToQueue(s);
+              }
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Added ${_selected.length} songs to the queue')),
+              );
+              setState(_selected.clear);
+            },
+            icon: const Icon(Icons.queue_music_rounded),
+          ),
+          IconButton(
+            tooltip: 'Add to playlist',
+            onPressed: () async {
+              final done = await showAddToPlaylistSheet(context, ref, _selectedSongs);
+              if (done && mounted) setState(_selected.clear);
+            },
+            icon: const Icon(Icons.playlist_add_rounded, color: AppColors.accent),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader(String letter) {
+    return Container(
+      height: _kHeaderHeight,
       padding: const EdgeInsets.only(left: 16),
       alignment: Alignment.centerLeft,
-      child: Text(
-        letter,
-        style: AppTextStyles.labelLarge.copyWith(
-          color: AppColors.accent,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
+      child: Text(letter,
+          style: AppTextStyles.labelLarge.copyWith(color: AppColors.accent, fontWeight: FontWeight.w700)),
     );
   }
 }
 
-// ─── Alphabet Index Widget ──────────────────────────────────
+// ─── Alphabet bar ──────────────────────────────────────────────
 
-class _AlphabetIndex extends StatelessWidget {
+class _AlphabetBar extends StatelessWidget {
   final List<String> letters;
-  final ValueChanged<String> onLetterTap;
-  final VoidCallback onDragStart;
-  final ValueChanged<String> onDragUpdate;
-  final VoidCallback onDragEnd;
-  final String currentLetter;
-
-  const _AlphabetIndex({
-    required this.letters,
-    required this.onLetterTap,
-    required this.onDragStart,
-    required this.onDragUpdate,
-    required this.onDragEnd,
-    required this.currentLetter,
-  });
+  final ValueChanged<String> onLetter;
+  final VoidCallback onEnd;
+  const _AlphabetBar({required this.letters, required this.onLetter, required this.onEnd});
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onVerticalDragStart: (details) {
-        onDragStart();
-        _handleDragUpdate(details.localPosition);
-      },
-      onVerticalDragUpdate: (details) {
-        _handleDragUpdate(details.localPosition);
-      },
-      onVerticalDragEnd: (_) => onDragEnd(),
-      onTapUp: (details) {
-        _handleDragUpdate(details.localPosition);
-      },
-      child: Container(
-        width: 22,
-        decoration: BoxDecoration(
-          color: Colors.black.withOpacity(0.15),
-          borderRadius: BorderRadius.circular(11),
-        ),
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: letters.map((letter) {
-            final isActive = letter == currentLetter;
-            return SizedBox(
-              height: 18,
-              child: Center(
-                child: Text(
-                  letter,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: isActive ? FontWeight.w900 : FontWeight.w600,
-                    color: isActive ? AppColors.accent : AppColors.textSecondary,
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-      ),
-    );
-  }
+    return LayoutBuilder(builder: (context, box) {
+      // Fill the available height (bigger targets), capped so letters stay tidy.
+      final slot = (box.maxHeight / letters.length).clamp(16.0, 32.0);
+      final barHeight = slot * letters.length;
+      void hit(Offset p) {
+        final i = (p.dy / slot).floor().clamp(0, letters.length - 1);
+        onLetter(letters[i]);
+      }
 
-  void _handleDragUpdate(Offset localPosition) {
-    final index = (localPosition.dy / 18).floor().clamp(0, letters.length - 1);
-    onDragUpdate(letters[index]);
+      return Align(
+        alignment: Alignment.center,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (d) => hit(d.localPosition),
+          onTapUp: (_) => onEnd(),
+          onTapCancel: onEnd,
+          onVerticalDragStart: (d) => hit(d.localPosition),
+          onVerticalDragUpdate: (d) => hit(d.localPosition),
+          onVerticalDragEnd: (_) => onEnd(),
+          child: Container(
+            width: 40,
+            height: barHeight,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.25),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              children: [
+                for (final l in letters)
+                  SizedBox(
+                    height: slot,
+                    child: Center(
+                      child: Text(
+                        l,
+                        style: TextStyle(
+                          fontSize: (slot * 0.72).clamp(12.0, 18.0),
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
   }
 }

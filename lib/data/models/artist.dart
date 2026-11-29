@@ -51,23 +51,39 @@ class Artist {
   }
 
   /// Groups a list of songs into artists.
+  /// Main artist of a credit: "Justin Bieber, Future" / "A feat. B" / "A & B" → "A".
+  static String mainArtist(String credit) {
+    final a = credit.trim();
+    if (a.isEmpty || a == '<unknown>' || a.toLowerCase().startsWith('unknown')) return 'Unknown Artist';
+    return a.split(RegExp(r'\s*(,|;|&| x | feat\.? | ft\.? | featuring )\s*', caseSensitive: false)).first.trim();
+  }
+
+  /// Groups songs by MAIN artist, so features don't create extra artists.
   static List<Artist> fromSongs(List<Song> songs) {
     final map = <String, List<Song>>{};
+    final display = <String, String>{};
     for (final song in songs) {
-      final key = song.artist.isNotEmpty ? song.artist : 'Unknown Artist';
+      final name = mainArtist(song.artist);
+      final key = name.toLowerCase();
+      display.putIfAbsent(key, () => name);
       map.putIfAbsent(key, () => []).add(song);
     }
 
     return map.entries.map((entry) {
       final songsList = entry.value;
+      final name = display[entry.key]!;
       return Artist(
         id: entry.key.hashCode.toString(),
-        name: entry.key,
+        name: name,
         avatarPath: songsList.first.albumArtPath,
         songs: songsList,
       );
     }).toList()
-      ..sort((a, b) => a.name.compareTo(b.name));
+      ..sort((a, b) {
+        if (a.name == 'Unknown Artist') return 1;
+        if (b.name == 'Unknown Artist') return -1;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
   }
 
   @override

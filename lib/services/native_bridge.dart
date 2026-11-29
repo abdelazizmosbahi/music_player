@@ -77,6 +77,24 @@ class NativeBridge {
     }
   }
 
+  /// Updates the home-screen widgets.
+  static Future<void> widgetUpdate({
+    required String title,
+    required String artist,
+    required String line,
+    required bool playing,
+    Uint8List? art,
+    bool clearArt = false,
+  }) =>
+      _invoke('widgetUpdate', {
+        'title': title,
+        'artist': artist,
+        'line': line,
+        'playing': playing,
+        'art': art,
+        'clearArt': clearArt,
+      });
+
   static Future<void> bubblePlaying(bool playing) => _invoke('bubblePlaying', {'playing': playing});
   static Future<void> bubbleHide() => _invoke('bubbleHide');
 

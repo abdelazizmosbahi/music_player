@@ -1,0 +1,165 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_text_styles.dart';
+import '../../../data/models/album.dart';
+import '../../../data/models/artist.dart';
+import '../../../data/models/playlist.dart';
+import '../../../data/models/song.dart';
+import '../../../providers/media_provider.dart';
+import '../../../shared_widgets/album_art_display.dart';
+import '../../../shared_widgets/artist_avatar.dart';
+import '../../../shared_widgets/song_tile.dart';
+import '../../home/song_list_screen.dart';
+import '../../playlists/add_to_playlist_sheet.dart';
+import '../../playlists/playlist_detail_screen.dart';
+import '../album_detail_screen.dart';
+import '../artist_detail_screen.dart';
+import 'folders_tab.dart';
+
+/// Results for the Library search box: songs, artists, albums, playlists, folders.
+class LibrarySearchResults extends ConsumerWidget {
+  final String query;
+  const LibrarySearchResults({super.key, required this.query});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) {
+      return Center(
+        child: Text('Search songs, artists, albums, playlists and folders',
+            style: AppTextStyles.bodyMediumSecondary, textAlign: TextAlign.center),
+      );
+    }
+    bool has(String s) => s.toLowerCase().contains(q);
+
+    final songs = (ref.watch(allSongsProvider).valueOrNull ?? const <Song>[])
+        .where((s) => has(s.title) || has(s.artist) || has(s.album))
+        .take(60)
+        .toList();
+    final artists = ((ref.watch(allArtistsProvider).valueOrNull as List<Artist>?) ?? const <Artist>[])
+        .where((a) => has(a.name))
+        .take(10)
+        .toList();
+    final albums = ((ref.watch(allAlbumsProvider).valueOrNull as List<Album>?) ?? const <Album>[])
+        .where((a) => has(a.title) || has(a.artist))
+        .take(10)
+        .toList();
+    final playlists = ((ref.watch(playlistsProvider).valueOrNull as List?) ?? const [])
+        .cast<Playlist>()
+        .where((p) => has(p.name))
+        .toList();
+    final folders = <FolderNode>[];
+    void walk(FolderNode n) {
+      for (final c in n.children.values) {
+        if (has(c.name)) folders.add(c);
+        walk(c);
+      }
+    }
+
+    final tree = ref.watch(folderTreeProvider).valueOrNull;
+    if (tree != null) walk(tree);
+
+    if (songs.isEmpty && artists.isEmpty && albums.isEmpty && playlists.isEmpty && folders.isEmpty) {
+      return Center(child: Text('No results for "$query"', style: AppTextStyles.bodyMediumSecondary));
+    }
+
+    Widget title(String t, int n) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+          child: Text('$t · $n', style: AppTextStyles.headingSmall),
+        );
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 140),
+      children: [
+        if (artists.isNotEmpty) ...[
+          title('Artists', artists.length),
+          SizedBox(
+            height: 112,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: artists.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 14),
+              itemBuilder: (_, i) => GestureDetector(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => ArtistDetailScreen(artist: artists[i])),
+                ),
+                child: SizedBox(
+                  width: 80,
+                  child: Column(children: [
+                    ArtistAvatar(name: artists[i].name, size: 76),
+                    const SizedBox(height: 6),
+                    Text(artists[i].name,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.bodySmall),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ],
+        if (albums.isNotEmpty) ...[
+          title('Albums', albums.length),
+          for (final a in albums)
+            ListTile(
+              leading: AlbumArtDisplay(
+                songId: a.songs.isNotEmpty ? int.tryParse(a.songs.first.id) : null,
+                title: a.title,
+                size: 50,
+                borderRadius: 8,
+                showShadow: false,
+              ),
+              title: Text(a.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text('${a.artist} · ${a.songCount} songs', style: AppTextStyles.bodySmallSecondary),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => AlbumDetailScreen(album: a)),
+              ),
+            ),
+        ],
+        if (playlists.isNotEmpty) ...[
+          title('Playlists', playlists.length),
+          for (final p in playlists)
+            ListTile(
+              leading: Container(
+                width: 50,
+                height: 50,
+                decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(8)),
+                child: const Icon(Icons.queue_music_rounded, color: AppColors.accent),
+              ),
+              title: Text(p.name),
+              subtitle: Text('${p.songIds.length} songs', style: AppTextStyles.bodySmallSecondary),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => PlaylistDetailScreen(playlist: p)),
+              ),
+            ),
+        ],
+        if (folders.isNotEmpty) ...[
+          title('Folders', folders.length),
+          for (final f in folders.take(10))
+            ListTile(
+              leading: const SizedBox(width: 50, child: Icon(Icons.folder_rounded, color: AppColors.accent)),
+              title: Text(f.name),
+              subtitle: Text('${f.totalSongs} songs', style: AppTextStyles.bodySmallSecondary),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => SongListScreen(
+                  title: f.name,
+                  icon: Icons.folder_rounded,
+                  color: AppColors.accent,
+                  load: (_) async => f.allSongs,
+                ),
+              )),
+            ),
+        ],
+        if (songs.isNotEmpty) ...[
+          title('Songs', songs.length),
+          for (final s in songs)
+            SongTile(
+              song: s,
+              onTap: () => ref.read(audioServiceProvider).playSong(s, fromList: songs),
+              onLongPress: () => showAddToPlaylistSheet(context, ref, [s]),
+            ),
+        ],
+      ],
+    );
+  }
+}

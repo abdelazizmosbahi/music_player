@@ -41,15 +41,37 @@ class AutoSyncService {
   AutoSyncStatus? get current => _status.value;
 
   final _controller = WhisperController();
+  bool _engineReady = false;
+
+  Future<void> _checkEngine() async {
+    _engineReady = File(await _controller.getPath(_model)).existsSync();
+  }
   final Set<String> _gaveUp = {}; // songs that couldn't be synced this session
   bool _running = false;
+  String? _runningId;
   (Song, LyricsData)? _pending;
 
   /// Starts auto-sync for [song] if its lyrics are plain and the setting is on.
   /// Only one song is processed at a time; the latest request waits its turn.
-  void request(Song song, LyricsData data) {
-    if (!LyricsSettingsNotifier.instance.current.autoSync) return;
-    if (data.isEmpty || data.synced || _gaveUp.contains(song.id)) return;
+  ///
+  /// [force] (the "Auto-sync now" button): ignores the setting and earlier
+  /// failures, and also re-times lyrics that are already synced.
+  /// [background]: requested while just playing (not from the lyrics screen) —
+  /// under data saver it never triggers the ~140 MB engine download.
+  void request(Song song, LyricsData data, {bool force = false, bool background = false}) {
+    if (data.isEmpty) return;
+    if (background && LyricsSettingsNotifier.instance.current.dataSaver && !_engineReady) {
+      unawaited(_checkEngine());
+      return;
+    }
+    if (force) {
+      _gaveUp.remove(song.id);
+      if (data.synced) data = LyricsData(lines: data.lines, synced: false, source: data.source, provider: data.provider);
+    } else {
+      if (!LyricsSettingsNotifier.instance.current.autoSync) return;
+      if (data.synced || _gaveUp.contains(song.id)) return;
+    }
+    if (_running && _runningId == song.id) return;
     if (_running) {
       _pending = (song, data);
       return;
@@ -59,6 +81,7 @@ class AutoSyncService {
 
   Future<void> _run(Song song, LyricsData data) async {
     _running = true;
+    _runningId = song.id;
     final tmpDir = await getTemporaryDirectory();
     final ext = song.filePath.split('.').last.toLowerCase();
     // Copy to a path without spaces: the converter splits its command on
@@ -75,6 +98,7 @@ class AutoSyncService {
         });
       }
 
+      _engineReady = true;
       _emit(song, AutoSyncPhase.listening, progress: 0, message: 'Listening to the song to sync the lyrics…');
       await File(song.filePath).copy(tmp.path);
       final started = DateTime.now();
@@ -125,6 +149,7 @@ class AutoSyncService {
         } catch (_) {}
       }
       _running = false;
+      _runningId = null;
       final next = _pending;
       _pending = null;
       if (next != null) request(next.$1, next.$2);

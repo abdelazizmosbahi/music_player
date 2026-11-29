@@ -326,7 +326,7 @@ class _CircleSpectrum extends ConsumerWidget {
     final levels = ref.watch(visualizerProvider).valueOrNull ?? const <double>[];
     final color = _bright(_accent(ref, song));
     final bass = levels.isEmpty ? 0.0 : (levels.take(6).reduce((a, b) => a + b) / 6);
-    final art = size * 0.56;
+    final art = size * 0.64;
     return SizedBox(
       width: size,
       height: size,
@@ -360,7 +360,8 @@ class _RadialPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (levels.isEmpty) return;
     final c = size.center(Offset.zero);
-    final maxLen = size.width / 2 - inner - 6;
+    // Bars reach ~55% of the space around the cover (was 100%: too tall).
+    final maxLen = (size.width / 2 - inner - 6) * 0.55;
     // Mirror the bands so the ring is symmetric (bass at the top and bottom).
     final mirrored = [...levels, ...levels.reversed];
     final n = mirrored.length;

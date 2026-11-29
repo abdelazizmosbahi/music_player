@@ -63,11 +63,13 @@ class LockScreenLyrics {
     // Debounce fast skipping.
     await Future<void>.delayed(const Duration(milliseconds: 700));
     if (song.id != _songId) return;
-    final data = await LyricsService.instance.getLyrics(song);
+    // Data saver: in the background, only use lyrics already on the phone.
+    final saver = LyricsSettingsNotifier.instance.current.dataSaver;
+    final data = await LyricsService.instance.getLyrics(song, allowOnline: !saver);
     if (song.id != _songId) return; // song changed while loading
     _lyrics = data;
     // Plain lyrics: try to time them by listening to this file.
-    AutoSyncService.instance.request(song, data);
+    AutoSyncService.instance.request(song, data, background: true);
     _onPosition(_handler.player.position);
   }
 

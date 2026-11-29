@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_now_playing_name">LocalWave · Now playing</string>
+    <string name="widget_now_playing_desc">Cover, song, current lyric and controls</string>
+    <string name="widget_vinyl_name">LocalWave · Vinyl</string>
+    <string name="widget_vinyl_desc">Your song as a vinyl record</string>
+    <string name="widget_lyrics_name">LocalWave · Lyrics</string>
+    <string name="widget_lyrics_desc">The current lyric line</string>
+</resources>

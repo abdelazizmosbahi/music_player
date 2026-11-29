@@ -7,6 +7,10 @@ import 'widgets/songs_tab.dart';
 import 'widgets/albums_tab.dart';
 import 'widgets/artists_tab.dart';
 import 'widgets/playlists_tab.dart';
+import 'widgets/folders_tab.dart';
+import 'widgets/library_search.dart';
+import '../../providers/media_provider.dart';
+import '../playlists/widgets/create_playlist_dialog.dart';
 
 final libraryTabProvider = StateProvider<int>((ref) => 0);
 
@@ -20,12 +24,16 @@ class LibraryScreen extends ConsumerStatefulWidget {
 class _LibraryScreenState extends ConsumerState<LibraryScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  final _searchController = TextEditingController();
+  bool _searching = false;
+  String _query = '';
 
   static const _tabs = [
     Tab(text: 'Songs'),
     Tab(text: 'Albums'),
     Tab(text: 'Artists'),
     Tab(text: 'Playlists'),
+    Tab(text: 'Folders'),
   ];
 
   @override
@@ -44,6 +52,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   @override
   void dispose() {
     _tabController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -57,8 +66,40 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         children: [
           // Header
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-            child: Row(
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 0),
+            child: _searching
+                ? Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _searchController,
+                          autofocus: true,
+                          onChanged: (v) => setState(() => _query = v),
+                          style: AppTextStyles.bodyMedium,
+                          decoration: InputDecoration(
+                            hintText: 'Search songs, artists, albums, playlists…',
+                            prefixIcon: const Icon(Icons.search_rounded, color: AppColors.textTertiary),
+                            filled: true,
+                            fillColor: AppColors.card,
+                            isDense: true,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide.none,
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => setState(() {
+                          _searching = false;
+                          _query = '';
+                          _searchController.clear();
+                        }),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  )
+                : Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text('Your Library', style: AppTextStyles.displaySmall)
@@ -67,12 +108,24 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 Row(
                   children: [
                     IconButton(
-                      onPressed: () {},
+                      onPressed: () => setState(() => _searching = true),
+                      icon: const Icon(Icons.search_rounded, size: 24),
+                      tooltip: 'Search library',
+                    ),
+                    IconButton(
+                      onPressed: () {
+                        _tabController.animateTo(0); // sorting applies to Songs
+                        showSongSortSheet(context, ref);
+                      },
                       icon: const Icon(Icons.sort_rounded, size: 22),
                       tooltip: 'Sort',
                     ),
                     IconButton(
-                      onPressed: () {},
+                      onPressed: () => CreatePlaylistDialog.show(context, onCreate: (name, desc) async {
+                        await ref.read(playlistRepositoryProvider).createPlaylist(name: name, description: desc);
+                        ref.invalidate(playlistsProvider);
+                        _tabController.animateTo(3);
+                      }),
                       icon: const Icon(Icons.add_rounded, size: 22),
                       tooltip: 'Create Playlist',
                     ),
@@ -82,10 +135,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             ),
           ),
 
+          if (_searching)
+            Expanded(child: LibrarySearchResults(query: _query))
+          else ...[
           // Tab Bar
           TabBar(
             controller: _tabController,
             tabs: _tabs,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
             labelColor: AppColors.textPrimary,
             unselectedLabelColor: AppColors.textTertiary,
             labelStyle: AppTextStyles.labelLarge,
@@ -107,9 +165,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 AlbumsTab(),
                 ArtistsTab(),
                 PlaylistsTab(),
+                FoldersTab(),
               ],
             ),
           ),
+          ],
         ],
       ),
     );

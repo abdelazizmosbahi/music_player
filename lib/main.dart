@@ -13,6 +13,7 @@ import 'services/audio_player_service.dart';
 import 'services/lock_screen_lyrics.dart';
 import 'services/lock_screen_player_controller.dart';
 import 'services/vinyl_bubble_controller.dart';
+import 'services/widget_controller.dart';
 
 /// Global audio service instance — starts as stub, upgraded after init.
 late AudioPlayerService audioService;
@@ -91,6 +92,8 @@ Future<void> _initAudioService() async {
     LockScreenPlayerController.init(audioHandler);
     // Floating vinyl bubble over other apps.
     VinylBubbleController.init(audioHandler);
+    // Home-screen widgets.
+    WidgetController.init(audioHandler);
   } catch (e, st) {
     // Without this, playback still works but there is NO notification /
     // lock-screen player. Usually means MainActivity is not an

@@ -23,6 +23,12 @@ class LyricsSettings {
   /// Spinning vinyl bubble floating over other apps while music plays.
   final bool floatingBubble;
 
+  /// Only use the internet for songs the user opens (not in the background).
+  final bool dataSaver;
+
+  /// Lyrics screen shows animated lyrics (moving lines + emojis) instead of the list.
+  final bool animatedLyrics;
+
   const LyricsSettings({
     this.autoFetch = true,
     this.autoSaveToFile = true,
@@ -31,6 +37,8 @@ class LyricsSettings {
     this.keepScreenOn = false,
     this.autoSync = true,
     this.floatingBubble = true,
+    this.dataSaver = true,
+    this.animatedLyrics = false,
   });
 
   LyricsSettings copyWith({
@@ -41,6 +49,8 @@ class LyricsSettings {
     bool? keepScreenOn,
     bool? autoSync,
     bool? floatingBubble,
+    bool? dataSaver,
+    bool? animatedLyrics,
   }) =>
       LyricsSettings(
         autoFetch: autoFetch ?? this.autoFetch,
@@ -50,6 +60,8 @@ class LyricsSettings {
         keepScreenOn: keepScreenOn ?? this.keepScreenOn,
         autoSync: autoSync ?? this.autoSync,
         floatingBubble: floatingBubble ?? this.floatingBubble,
+        dataSaver: dataSaver ?? this.dataSaver,
+        animatedLyrics: animatedLyrics ?? this.animatedLyrics,
       );
 }
 
@@ -70,6 +82,8 @@ class LyricsSettingsNotifier extends StateNotifier<LyricsSettings> {
   static const _kKeepOn = 'lyrics_keep_screen_on';
   static const _kAutoSync = 'lyrics_auto_sync';
   static const _kBubble = 'floating_bubble';
+  static const _kDataSaver = 'data_saver';
+  static const _kAnimated = 'animated_lyrics';
 
   Future<void> _load() async {
     try {
@@ -82,6 +96,8 @@ class LyricsSettingsNotifier extends StateNotifier<LyricsSettings> {
         keepScreenOn: p.getBool(_kKeepOn) ?? false,
         autoSync: p.getBool(_kAutoSync) ?? true,
         floatingBubble: p.getBool(_kBubble) ?? true,
+        dataSaver: p.getBool(_kDataSaver) ?? true,
+        animatedLyrics: p.getBool(_kAnimated) ?? false,
       );
     } catch (_) {}
   }
@@ -96,6 +112,8 @@ class LyricsSettingsNotifier extends StateNotifier<LyricsSettings> {
     await p.setBool(_kKeepOn, s.keepScreenOn);
     await p.setBool(_kAutoSync, s.autoSync);
     await p.setBool(_kBubble, s.floatingBubble);
+    await p.setBool(_kDataSaver, s.dataSaver);
+    await p.setBool(_kAnimated, s.animatedLyrics);
   }
 }
 

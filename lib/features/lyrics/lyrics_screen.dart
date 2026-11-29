@@ -12,6 +12,7 @@ import '../../services/lyrics_settings.dart';
 import '../../services/native_bridge.dart';
 import 'lyrics_editor_screen.dart';
 import 'lyrics_save_helper.dart';
+import 'animated_lyrics_screen.dart';
 import 'lyrics_offset_sheet.dart';
 import 'lyrics_search_sheet.dart';
 import 'lyrics_sync_screen.dart';
@@ -33,6 +34,7 @@ class LyricsScreen extends ConsumerStatefulWidget {
 }
 
 class _LyricsScreenState extends ConsumerState<LyricsScreen> {
+  String? _autoSyncAskedFor;
   @override
   void initState() {
     super.initState();
@@ -54,6 +56,11 @@ class _LyricsScreenState extends ConsumerState<LyricsScreen> {
     // While the next song's lyrics load, Riverpod still holds the PREVIOUS
     // song's value — never show that.
     final data = lyricsAsync.isLoading ? LyricsData.empty : (lyricsAsync.valueOrNull ?? LyricsData.empty);
+    // Opening plain lyrics = OK to auto-sync (and to download the engine once).
+    if (song != null && data.isNotEmpty && !data.synced && _autoSyncAskedFor != song.id) {
+      _autoSyncAskedFor = song.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) => AutoSyncService.instance.request(song, data));
+    }
     return Scaffold(
       backgroundColor: Colors.black,
       body: PlayerBackground(
@@ -68,10 +75,12 @@ class _LyricsScreenState extends ConsumerState<LyricsScreen> {
                   ? _buildSearching()
                   : data.isEmpty
                       ? _buildNoLyrics(song)
-                      : SyncedLyricsView(
+                      : (data.synced && ref.watch(lyricsSettingsProvider).animatedLyrics)
+                          ? AnimatedLyricsStage(key: ValueKey('anim_${song?.id}'), data: data)
+                          : SyncedLyricsView(
                           key: ValueKey('lyrics_${song?.id}'),
                           data: data,
-                          header: data.synced ? null : _UnsyncedBanner(song: song, data: data),
+                          header: _UnsyncedBanner(song: song, data: data),
                           footer: _buildFooter(song, data),
                         ),
             ),
@@ -193,6 +202,10 @@ class _UnsyncedBanner extends StatelessWidget {
         final st = snap.data;
         final mine = st != null && st.songId == song?.id ? st : null;
         final busy = mine?.busy ?? false;
+        // Synced lyrics: only show while (re-)syncing or right after a failure.
+        if (data.synced && !busy && mine?.phase != AutoSyncPhase.failed) {
+          return const SizedBox.shrink();
+        }
         final text = mine?.message ??
             (LyricsSettingsNotifier.instance.current.autoSync
                 ? "These lyrics aren't synced yet — auto-sync will start shortly"
@@ -215,6 +228,11 @@ class _UnsyncedBanner extends StatelessWidget {
                   Expanded(
                     child: Text(text, style: AppTextStyles.bodySmall.copyWith(color: Colors.white)),
                   ),
+                  if (song != null && !busy)
+                    TextButton(
+                      onPressed: () => AutoSyncService.instance.request(song!, data, force: true),
+                      child: const Text('Auto-sync', style: TextStyle(color: Colors.white)),
+                    ),
                   if (song != null && !busy)
                     TextButton(
                       onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
@@ -281,6 +299,8 @@ class _TopBar extends ConsumerWidget {
               _item('edit', Icons.edit_rounded, data.isEmpty ? 'Write lyrics' : 'Edit lyrics'),
               if (data.isNotEmpty) _item('sync', Icons.timer_rounded, data.synced ? 'Re-sync line by line' : 'Sync timing'),
               if (data.synced) _item('offset', Icons.tune_rounded, 'Adjust timing (shift all)'),
+              if (data.isNotEmpty) _item('autosync', Icons.graphic_eq_rounded, data.synced ? 'Auto-sync again' : 'Auto-sync now'),
+              if (data.isNotEmpty && data.synced) _item('animated', Icons.auto_awesome_rounded, 'Animated lyrics'),
               _item('search', Icons.search_rounded, 'Search online'),
               if (data.isNotEmpty && !data.isSavedToFile)
                 _item('save', Icons.save_alt_rounded, 'Save into song file'),
@@ -314,6 +334,15 @@ class _TopBar extends ConsumerWidget {
         Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => LyricsSyncScreen(song: s, initial: data),
         ));
+        break;
+      case 'autosync':
+        AutoSyncService.instance.request(s, data, force: true);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Auto-sync started — listening to the song (about 1–2 minutes)…'),
+        ));
+        break;
+      case 'animated':
+        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AnimatedLyricsScreen()));
         break;
       case 'offset':
         showLyricsOffsetSheet(context, s, data);

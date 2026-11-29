@@ -187,6 +187,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final n = ref.read(lyricsSettingsProvider.notifier);
     return [
       _buildSwitchTile(
+        title: 'Data saver',
+        subtitle: 'Only use the internet for songs you open (lyrics, videos, artist photos). '
+            'In the background LocalWave only uses what is already saved on your phone.',
+        value: s.dataSaver,
+        onChanged: (v) => n.update(s.copyWith(dataSaver: v)),
+      ),
+      _buildSwitchTile(
         title: 'Find lyrics automatically',
         subtitle: 'Search lrclib.net when a song has no lyrics (needs internet)',
         value: s.autoFetch,
@@ -197,6 +204,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         subtitle: 'Kept in the music file, so they survive reinstalling the app',
         value: s.autoSaveToFile,
         onChanged: (v) => n.update(s.copyWith(autoSaveToFile: v)),
+      ),
+      _buildSwitchTile(
+        title: 'Animated lyrics',
+        subtitle: 'Lines move in with the meaning of the words (float up, fall, slide, spin, beat) '
+            'and emojis fly around. Off: the classic scrolling lyrics.',
+        value: s.animatedLyrics,
+        onChanged: (v) => n.update(s.copyWith(animatedLyrics: v)),
       ),
       _buildSwitchTile(
         title: 'Auto-sync lyrics',

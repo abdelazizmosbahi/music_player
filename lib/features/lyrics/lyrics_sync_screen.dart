@@ -6,6 +6,7 @@ import '../../data/models/lyric_line.dart';
 import '../../data/models/lyrics_data.dart';
 import '../../data/models/song.dart';
 import '../../providers/media_provider.dart';
+import 'lyric_text.dart';
 import 'lyrics_save_helper.dart';
 
 /// Tap-to-sync editor: play the song and tap the big button as each line starts.
@@ -35,7 +36,7 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
     _texts = widget.initial.lines.map((l) => l.text).toList();
     _stamps = widget.initial.synced
         ? widget.initial.lines.map<Duration?>((l) => l.timestamp).toList()
-        : List<Duration?>.filled(_texts.length, null);
+        : List<Duration?>.filled(_texts.length, null, growable: true);
     _keys.addAll(List.generate(_texts.length, (_) => GlobalKey()));
     final firstEmpty = _stamps.indexWhere((s) => s == null);
     _cursor = firstEmpty < 0 ? 0 : firstEmpty;
@@ -85,6 +86,84 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
       final back = s - const Duration(seconds: 2);
       ref.read(audioServiceProvider).seek(back < Duration.zero ? Duration.zero : back);
     }
+  }
+
+  void _lineAction(int i, String action) {
+    switch (action) {
+      case 'edit':
+        _editLine(i);
+      case 'bgv':
+        setState(() => _texts[i] = toggleBackgroundLine(_texts[i]));
+      case 'above':
+        _editLine(i, insert: true);
+      case 'below':
+        _editLine(i + 1, insert: true);
+      case 'clear':
+        setState(() => _stamps[i] = null);
+      case 'delete':
+        setState(() {
+          _texts.removeAt(i);
+          _stamps.removeAt(i);
+          _keys.removeAt(i);
+          if (_cursor > i) _cursor--;
+          _cursor = _cursor.clamp(0, _texts.length);
+        });
+    }
+  }
+
+  /// Edits line [i], or inserts a new line at [i] when [insert] is true.
+  Future<void> _editLine(int i, {bool insert = false}) async {
+    final controller = TextEditingController(text: insert ? '' : _texts[i]);
+    var bgv = !insert && isBackgroundLine(_texts[i]);
+    if (bgv) controller.text = toggleBackgroundLine(_texts[i]);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, setD) => AlertDialog(
+          backgroundColor: AppColors.card,
+          title: Text(insert ? 'New line' : 'Edit line'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controller,
+                autofocus: true,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(hintText: 'Lyric line (empty = ♪ instrumental)'),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: bgv,
+                onChanged: (v) => setD(() => bgv = v ?? false),
+                title: const Text('Background vocals'),
+                subtitle: const Text('Shown smaller, in ( )'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                final t = controller.text.trim();
+                Navigator.pop(d, bgv && t.isNotEmpty ? '($t)' : t);
+              },
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      if (insert) {
+        _texts.insert(i, result);
+        _stamps.insert(i, null);
+        _keys.insert(i, GlobalKey());
+        if (_cursor >= i && _cursor < _texts.length - 1 && _stamps[_cursor] != null) _cursor++;
+      } else {
+        _texts[i] = result;
+      }
+    });
   }
 
   void _nudge(int ms) {
@@ -170,8 +249,18 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
               child: ListView.builder(
                 controller: _scroll,
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 120),
-                itemCount: _texts.length,
+                itemCount: _texts.length + 1,
                 itemBuilder: (_, i) {
+                  if (i == _texts.length) {
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: OutlinedButton.icon(
+                        onPressed: () => _editLine(i, insert: true),
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('Add line'),
+                      ),
+                    );
+                  }
                   final isCursor = i == _cursor;
                   final stamp = _stamps[i];
                   return InkWell(
@@ -199,8 +288,7 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
                             ),
                           ),
                           Expanded(
-                            child: Text(
-                              _texts[i].isEmpty ? '♪' : _texts[i],
+                            child: DefaultTextStyle(
                               style: AppTextStyles.bodyLarge.copyWith(
                                 fontWeight: isCursor ? FontWeight.w700 : FontWeight.w400,
                                 color: isCursor
@@ -209,6 +297,34 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
                                         ? AppColors.textSecondary
                                         : AppColors.textTertiary,
                               ),
+                              child: LyricText(_texts[i]),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 32,
+                            height: 28,
+                            child: PopupMenuButton<String>(
+                              padding: EdgeInsets.zero,
+                              iconSize: 20,
+                              icon: const Icon(Icons.more_vert_rounded, color: AppColors.textTertiary),
+                              color: AppColors.card,
+                              onSelected: (v) => _lineAction(i, v),
+                              itemBuilder: (_) => [
+                                const PopupMenuItem(value: 'edit', child: Text('Edit text')),
+                                PopupMenuItem(
+                                  value: 'bgv',
+                                  child: Text(isBackgroundLine(_texts[i])
+                                      ? 'Not background vocals'
+                                      : 'Mark as background vocals ( )'),
+                                ),
+                                const PopupMenuItem(value: 'above', child: Text('Insert line above')),
+                                const PopupMenuItem(value: 'below', child: Text('Insert line below')),
+                                const PopupMenuItem(value: 'clear', child: Text('Clear timing')),
+                                const PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text('Delete line', style: TextStyle(color: AppColors.error)),
+                                ),
+                              ],
                             ),
                           ),
                         ],

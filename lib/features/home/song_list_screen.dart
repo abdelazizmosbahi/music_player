@@ -1,3 +1,4 @@
+import '../playlists/add_to_playlist_sheet.dart';
 import '../../shared_widgets/mini_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -85,6 +86,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                   itemCount: songs.length,
                   itemBuilder: (_, i) => SongTile(
                     song: songs[i],
+                    onLongPress: () => showAddToPlaylistSheet(context, ref, [songs[i]]),
                     isPlaying: current?.id == songs[i].id,
                     onTap: () => audio.playSong(songs[i], fromList: songs),
                   ),

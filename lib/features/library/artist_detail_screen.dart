@@ -1,3 +1,4 @@
+import '../playlists/add_to_playlist_sheet.dart';
 import '../../shared_widgets/mini_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../data/models/artist.dart';
 import '../../providers/media_provider.dart';
 import '../../shared_widgets/song_tile.dart';
+import '../../shared_widgets/artist_avatar.dart';
 
 class ArtistDetailScreen extends ConsumerWidget {
   final Artist artist;
@@ -65,6 +67,7 @@ class ArtistDetailScreen extends ConsumerWidget {
               (context, index) {
                 return SongTile(
                   song: artist.songs[index],
+onLongPress: () => showAddToPlaylistSheet(context, ref, [artist.songs[index]]),
                   index: index,
                   showIndex: false,
                   onTap: () {
@@ -96,17 +99,11 @@ class ArtistDetailScreen extends ConsumerWidget {
         child: Padding(
           padding: const EdgeInsets.only(top: 60),
           child: Container(
-            width: 140, height: 140,
             decoration: BoxDecoration(
-              color: AppColors.card, shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft, end: Alignment.bottomRight,
-                colors: [AppColors.accent.withOpacity(0.4), AppColors.card],
-              ),
+              shape: BoxShape.circle,
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 30, offset: const Offset(0, 12))],
             ),
-            child: const Center(
-              child: Icon(Icons.person_rounded, color: AppColors.textTertiary, size: 60),
-            ),
+            child: ArtistAvatar(name: artist.name, size: 150),
           ),
         ),
       ),

@@ -24,6 +24,7 @@ import '../queue/queue_screen.dart';
 import '../player_theme/player_theme.dart';
 import '../../services/music_video_service.dart';
 import 'music_video.dart';
+import '../lyrics/lyric_text.dart';
 import 'player_styles.dart';
 import 'song_story_overlay.dart';
 import 'up_next_card.dart';
@@ -164,8 +165,7 @@ class _CurrentLyricLineState extends ConsumerState<_CurrentLyricLine> {
         alignment: Alignment.center,
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 250),
-          child: Text(
-            text.isNotEmpty ? text : 'Tap for lyrics',
+          child: DefaultTextStyle(
             key: ValueKey(text),
             style: text.isNotEmpty
                 ? AppTextStyles.headingSmall.copyWith(
@@ -178,9 +178,12 @@ class _CurrentLyricLineState extends ConsumerState<_CurrentLyricLine> {
                     color: AppColors.textTertiary.withValues(alpha: 0.6),
                     fontStyle: FontStyle.italic,
                   ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
+            child: LyricText(
+              text.isNotEmpty ? text : 'Tap for lyrics',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              align: TextAlign.center,
+            ),
           ),
         ),
       ),
@@ -227,7 +230,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         ? (sliderPosition.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
 
-    final double artSize = MediaQuery.of(context).size.width * 0.65;
+    final double artSize = MediaQuery.of(context).size.width * 0.78;
 
     return Scaffold(
       backgroundColor: Colors.black,

@@ -1,3 +1,4 @@
+import '../playlists/add_to_playlist_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -113,6 +114,7 @@ class HomeScreen extends ConsumerWidget {
                     (context, index) {
                       return SongTile(
                         song: songs[index],
+                        onLongPress: () => showAddToPlaylistSheet(context, ref, [songs[index]]),
                         index: index,
                         onTap: () {
                           ref.read(audioServiceProvider).playSong(

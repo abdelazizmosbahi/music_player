@@ -1,3 +1,4 @@
+import '../playlists/add_to_playlist_sheet.dart';
 import '../../shared_widgets/mini_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -62,6 +63,7 @@ class AlbumDetailScreen extends ConsumerWidget {
               (context, index) {
                 return SongTile(
                   song: album.songs[index],
+                  onLongPress: () => showAddToPlaylistSheet(context, ref, [album.songs[index]]),
                   index: index,
                   showIndex: false,
                   onTap: () {

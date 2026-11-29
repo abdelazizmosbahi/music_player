@@ -7,12 +7,16 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/constants.dart';
 import '../../data/models/song.dart';
 import '../../providers/media_provider.dart';
-import '../../shared_widgets/mini_player.dart';
 import '../../shared_widgets/song_tile.dart';
-import '../../core/constants.dart';
-import '../../data/models/song.dart';
-import '../../providers/media_provider.dart';
-import '../../shared_widgets/song_tile.dart';
+import '../../shared_widgets/artist_avatar.dart';
+import '../../shared_widgets/album_art_display.dart';
+import '../../data/models/album.dart';
+import '../../data/models/artist.dart';
+import '../home/song_list_screen.dart';
+import '../library/album_detail_screen.dart';
+import '../library/artist_detail_screen.dart';
+import '../library/library_screen.dart' show libraryTabProvider;
+import '../main_navigation_shell.dart' show currentIndexProvider;
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
@@ -187,21 +191,55 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            _CategoryChip(label: 'All Songs', onTap: () {}),
-            _CategoryChip(label: 'Artists', onTap: () {}),
-            _CategoryChip(label: 'Albums', onTap: () {}),
-            _CategoryChip(label: 'Recently Added', onTap: () {}),
-            _CategoryChip(label: 'Most Played', onTap: () {}),
+            _CategoryChip(label: 'All Songs', onTap: () => _openLibraryTab(0)),
+            _CategoryChip(label: 'Artists', onTap: () => _openLibraryTab(2)),
+            _CategoryChip(label: 'Albums', onTap: () => _openLibraryTab(1)),
+            _CategoryChip(label: 'Folders', onTap: () => _openLibraryTab(4)),
+            _CategoryChip(
+              label: 'Recently Added',
+              onTap: () => _openList('Recently Added', Icons.access_time_rounded,
+                  (ref) => ref.read(mediaRepositoryProvider).getRecentlyAdded(limit: 100)),
+            ),
+            _CategoryChip(
+              label: 'Most Played',
+              onTap: () => _openList('Most Played', Icons.trending_up_rounded,
+                  (ref) => ref.read(mediaRepositoryProvider).getMostPlayed(limit: 100)),
+            ),
           ],
         ),
       ],
     ).animate().fadeIn(duration: 300.ms);
   }
 
+  void _openLibraryTab(int tab) {
+    ref.read(libraryTabProvider.notifier).state = tab;
+    ref.read(currentIndexProvider.notifier).state = 2;
+  }
+
+  void _openList(String title, IconData icon, Future<List<Song>> Function(WidgetRef) load) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => SongListScreen(title: title, icon: icon, color: AppColors.accent, load: load),
+    ));
+  }
+
+  Widget _sectionTitle(String t) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 16, 8, 6),
+        child: Text(t, style: AppTextStyles.headingSmall),
+      );
+
   Widget _buildSearchResults(AsyncValue<List<Song>> searchResultsAsync) {
+    final q = _query.trim().toLowerCase();
+    final artists = ((ref.watch(allArtistsProvider).valueOrNull as List<Artist>?) ?? const <Artist>[])
+        .where((a) => a.name.toLowerCase().contains(q))
+        .take(8)
+        .toList();
+    final albums = ((ref.watch(allAlbumsProvider).valueOrNull as List<Album>?) ?? const <Album>[])
+        .where((a) => a.title.toLowerCase().contains(q) || a.artist.toLowerCase().contains(q))
+        .take(10)
+        .toList();
     return searchResultsAsync.when(
       data: (results) {
-        if (results.isEmpty && _query.isNotEmpty) {
+        if (results.isEmpty && artists.isEmpty && albums.isEmpty && _query.isNotEmpty) {
           return Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -221,18 +259,78 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           );
         }
 
-        return ListView.builder(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          itemCount: results.length,
-          itemBuilder: (context, index) {
-            return SongTile(
-              song: results[index],
-              onTap: () {
-                ref.read(audioServiceProvider).playSong(results[index]);
-                _saveSearch(_query);
-              },
-            );
-          },
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 140),
+          children: [
+            if (artists.isNotEmpty) ...[
+              _sectionTitle('Artists'),
+              SizedBox(
+                height: 118,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  itemCount: artists.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 14),
+                  itemBuilder: (_, i) => GestureDetector(
+                    onTap: () {
+                      _saveSearch(_query);
+                      Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => ArtistDetailScreen(artist: artists[i]),
+                      ));
+                    },
+                    child: SizedBox(
+                      width: 84,
+                      child: Column(
+                        children: [
+                          ArtistAvatar(name: artists[i].name, size: 80),
+                          const SizedBox(height: 6),
+                          Text(artists[i].name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: AppTextStyles.bodySmall),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (albums.isNotEmpty) ...[
+              _sectionTitle('Albums'),
+              for (final a in albums)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  leading: AlbumArtDisplay(
+                    songId: a.songs.isNotEmpty ? int.tryParse(a.songs.first.id) : null,
+                    title: a.title,
+                    size: 52,
+                    borderRadius: 8,
+                    showShadow: false,
+                  ),
+                  title: Text(a.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(' ·  songs',
+                      style: AppTextStyles.bodySmallSecondary, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  onTap: () {
+                    _saveSearch(_query);
+                    Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => AlbumDetailScreen(album: a),
+                    ));
+                  },
+                ),
+            ],
+            if (results.isNotEmpty) ...[
+              _sectionTitle('Songs'),
+              for (final s in results)
+                SongTile(
+                  song: s,
+                  onTap: () {
+                    ref.read(audioServiceProvider).playSong(s, fromList: results);
+                    _saveSearch(_query);
+                  },
+                ),
+            ],
+          ],
         );
       },
       loading: () => const Center(

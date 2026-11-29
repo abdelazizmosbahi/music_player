@@ -5,6 +5,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../data/models/lyrics_data.dart';
 import '../../providers/media_provider.dart';
 import '../player_theme/player_theme.dart';
+import 'lyric_text.dart';
 
 /// Temporary timing shift (ms) previewed while using "Adjust timing".
 /// Positive = lyrics appear later.
@@ -169,7 +170,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
                                       ? Colors.white.withValues(alpha: 0.55)
                                       : upcoming,
                         ),
-                        child: Text(data.lines[i].text.isEmpty ? '♪' : data.lines[i].text),
+                        child: LyricText(data.lines[i].text),
                       ),
                     ),
                   ),
