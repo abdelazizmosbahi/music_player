@@ -123,6 +123,28 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       }));
   }
 
+  /// Queue indices still to play after the current song, in PLAY order
+  /// (respects shuffle) — what the Queue screen shows as "Up next".
+  List<int> get upcomingIndices {
+    if (_order.length != _queue.length) _rebuildOrder();
+    final pos = _orderPos;
+    if (pos < 0) return const [];
+    return _order.sublist(pos + 1);
+  }
+
+  /// Moves an upcoming song (positions within [upcomingIndices]).
+  void moveUpcoming(int from, int to) {
+    final pos = _orderPos;
+    if (pos < 0) return;
+    final a = pos + 1 + from;
+    final b = pos + 1 + to;
+    if (a >= _order.length || b >= _order.length) return;
+    final v = _order.removeAt(a);
+    _order.insert(b, v);
+    _clearPreload();
+    _publishQueue();
+  }
+
   /// The song that will play after the current one (without advancing).
   Song? get upNext {
     final i = _peekNext();

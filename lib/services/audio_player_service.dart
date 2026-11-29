@@ -86,6 +86,11 @@ class AudioPlayerService {
 
   Song? get currentSong => _audioHandler.currentSong;
   Song? get upNext => _audioHandler.upNext;
+  List<int> get upcomingIndices => _audioHandler.upcomingIndices;
+  void moveUpcoming(int from, int to) => _audioHandler.moveUpcoming(from, to);
+
+  /// Emits whenever the queue's contents or order change.
+  Stream<void> get queueChanges => _audioHandler.queue.map((_) {});
 
   int get crossfadeSeconds => _audioHandler.crossfadeSeconds;
   set crossfadeSeconds(int s) => _audioHandler.crossfadeSeconds = s;
