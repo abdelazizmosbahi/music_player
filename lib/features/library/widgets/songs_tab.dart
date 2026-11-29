@@ -157,9 +157,32 @@ class _SongsTabState extends ConsumerState<SongsTab> {
 
   String? _dragLetter;
 
+  /// Section currently at the top of the list (highlighted in the bar).
+  /// (A notifier, so only the bar redraws while scrolling — not the list.)
+  final _scrollLetter = ValueNotifier<String?>(null);
+
+  void _onScroll() {
+    if (_letters.isEmpty || !_scroll.hasClients) return;
+    final y = _scroll.offset + 1;
+    // Binary search: last section starting at or above the top edge.
+    var lo = 0, hi = _letters.length - 1, found = 0;
+    while (lo <= hi) {
+      final mid = (lo + hi) >> 1;
+      if (_offsets[_letters[mid]]! <= y) {
+        found = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    final l = _letters[found];
+    _scrollLetter.value = l; // notifies only when it changes
+  }
+
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_onScroll);
     // Back leaves select mode first (instead of leaving the screen).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -175,6 +198,7 @@ class _SongsTabState extends ConsumerState<SongsTab> {
   void dispose() {
     if (_backToken != null) BackDispatcher.unregister(_backToken!);
     _scroll.dispose();
+    _scrollLetter.dispose();
     super.dispose();
   }
 
@@ -220,6 +244,8 @@ class _SongsTabState extends ConsumerState<SongsTab> {
     _rows = rows;
     _offsets = offsets;
     _letters = letters;
+    _scrollLetter.value = letters.isEmpty ? null : letters.first;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onScroll());
   }
 
   void _jumpTo(String letter) {
@@ -304,14 +330,16 @@ class _SongsTabState extends ConsumerState<SongsTab> {
                         right: 2,
                         top: 4,
                         bottom: 140,
-                        child: _AlphabetBar(
+                        child: ValueListenableBuilder<String?>(
+                          valueListenable: _scrollLetter,
+                          builder: (_, scrollLetter, __) => _AlphabetBar(
                           letters: _letters,
-                          active: _dragLetter,
+                          active: _dragLetter ?? scrollLetter,
                           onLetter: (l) {
                             setState(() => _dragLetter = l);
                             _jumpTo(l);
                           },
-                          onEnd: () => setState(() => _dragLetter = null),
+                          onEnd: () => setState(() => _dragLetter = null)),
                         ),
                       ),
                     if (_dragLetter != null)
