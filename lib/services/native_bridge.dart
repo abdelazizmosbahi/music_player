@@ -123,6 +123,7 @@ class NativeBridge {
     String? album,
     String? genre,
     String? year,
+    String? version,
     String? artPath,
   }) async {
     await _channel.invokeMethod<bool>('writeTags', {
@@ -132,6 +133,7 @@ class NativeBridge {
       'album': album,
       'genre': genre,
       'year': year,
+      'version': version,
       'artPath': artPath,
     });
   }

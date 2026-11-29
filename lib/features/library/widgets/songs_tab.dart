@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,6 +8,7 @@ import '../../../data/models/song.dart';
 import '../../../providers/media_provider.dart';
 import '../../../shared_widgets/song_tile.dart';
 import '../../playlists/add_to_playlist_sheet.dart';
+import '../../../core/back_dispatcher.dart';
 
 // ─── Sorting ───────────────────────────────────────────────────
 
@@ -142,7 +144,8 @@ class SongsTab extends ConsumerStatefulWidget {
 class _SongsTabState extends ConsumerState<SongsTab> {
   final ScrollController _scroll = ScrollController();
   final Set<String> _selected = {};
-  bool get _selecting => _selected.isNotEmpty;
+  bool _selecting = false; // explicit select mode (ticks shown on every row)
+  Object? _backToken;
 
   // Cached layout (recomputed only when songs or sort change).
   List<Song>? _sourceRef;
@@ -155,10 +158,30 @@ class _SongsTabState extends ConsumerState<SongsTab> {
   String? _dragLetter;
 
   @override
+  void initState() {
+    super.initState();
+    // Back leaves select mode first (instead of leaving the screen).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _backToken = BackDispatcher.register(context, () {
+        if (!_selecting) return false;
+        _exitSelect();
+        return true;
+      });
+    });
+  }
+
+  @override
   void dispose() {
+    if (_backToken != null) BackDispatcher.unregister(_backToken!);
     _scroll.dispose();
     super.dispose();
   }
+
+  void _exitSelect() => setState(() {
+        _selecting = false;
+        _selected.clear();
+      });
 
   String _letterOf(Song s, SongSortField f) {
     final text = switch (f) {
@@ -206,6 +229,7 @@ class _SongsTabState extends ConsumerState<SongsTab> {
   }
 
   void _toggle(Song s) => setState(() {
+        _selecting = true;
         if (!_selected.remove(s.id)) _selected.add(s.id);
       });
 
@@ -225,12 +249,7 @@ class _SongsTabState extends ConsumerState<SongsTab> {
         _layout(songs, sort);
         final showIndex = sort.field.alphabetical && _letters.length > 1;
 
-        return PopScope(
-          canPop: !_selecting,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && _selecting) setState(_selected.clear);
-          },
-          child: Column(
+        return Column(
             children: [
               _selecting ? _buildSelectionBar() : _buildSortBar(sort, songs.length),
               Expanded(
@@ -238,6 +257,9 @@ class _SongsTabState extends ConsumerState<SongsTab> {
                   children: [
                     ListView.builder(
                       controller: _scroll,
+                      // Exact row heights: jumping to a letter is O(1) instead of
+                      // building every row in between (that caused the freeze/ANR).
+                      itemExtentBuilder: (i, _) => i < _rows.length && _rows[i].header != null ? _kHeaderHeight : _kTileHeight,
                       padding: EdgeInsets.only(bottom: 140, right: showIndex ? 44 : 0),
                       itemCount: _rows.length,
                       itemBuilder: (context, i) {
@@ -251,11 +273,17 @@ class _SongsTabState extends ConsumerState<SongsTab> {
                             color: selected ? AppColors.accent.withValues(alpha: 0.12) : null,
                             child: SongTile(
                               song: song,
+                              animate: false,
                               isPlaying: current?.id == song.id,
-                              trailing: _selecting
-                                  ? Icon(
-                                      selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                                      color: selected ? AppColors.accent : AppColors.textTertiary,
+                              leading: _selecting
+                                  ? AnimatedSwitcher(
+                                      duration: const Duration(milliseconds: 150),
+                                      child: Icon(
+                                        selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                                        key: ValueKey(selected),
+                                        color: selected ? AppColors.accent : AppColors.textTertiary,
+                                        size: 26,
+                                      ),
                                     )
                                   : null,
                               onLongPress: () => _toggle(song),
@@ -278,6 +306,7 @@ class _SongsTabState extends ConsumerState<SongsTab> {
                         bottom: 140,
                         child: _AlphabetBar(
                           letters: _letters,
+                          active: _dragLetter,
                           onLetter: (l) {
                             setState(() => _dragLetter = l);
                             _jumpTo(l);
@@ -303,7 +332,6 @@ class _SongsTabState extends ConsumerState<SongsTab> {
                 ),
               ),
             ],
-          ),
         );
       },
       loading: () => const Center(child: CircularProgressIndicator(color: AppColors.accent)),
@@ -322,6 +350,12 @@ class _SongsTabState extends ConsumerState<SongsTab> {
             onPressed: () => showSongSortSheet(context, ref),
             icon: Icon(sort.ascending ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded, size: 16),
             label: Text(sort.field.label),
+            style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
+          ),
+          TextButton.icon(
+            onPressed: () => setState(() => _selecting = true),
+            icon: const Icon(Icons.checklist_rounded, size: 18),
+            label: const Text('Select'),
             style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
           ),
           IconButton(
@@ -344,41 +378,53 @@ class _SongsTabState extends ConsumerState<SongsTab> {
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Row(
         children: [
-          IconButton(onPressed: () => setState(_selected.clear), icon: const Icon(Icons.close_rounded)),
+          IconButton(onPressed: _exitSelect, icon: const Icon(Icons.close_rounded)),
           Text('${_selected.length} selected', style: AppTextStyles.labelLarge),
           const Spacer(),
           IconButton(
             tooltip: 'Select all',
-            onPressed: () => setState(() => _selected.addAll(_sorted.map((s) => s.id))),
+            onPressed: () => setState(() {
+              if (_selected.length == _sorted.length) {
+                _selected.clear();
+              } else {
+                _selected.addAll(_sorted.map((s) => s.id));
+              }
+            }),
             icon: const Icon(Icons.select_all_rounded),
           ),
           IconButton(
             tooltip: 'Play',
-            onPressed: () {
-              audio.playAll(_selectedSongs);
-              setState(_selected.clear);
-            },
+            onPressed: _selected.isEmpty
+                ? null
+                : () {
+                    audio.playAll(_selectedSongs);
+                    _exitSelect();
+                  },
             icon: const Icon(Icons.play_arrow_rounded),
           ),
           IconButton(
             tooltip: 'Add to queue',
-            onPressed: () {
-              for (final s in _selectedSongs) {
-                audio.addToQueue(s);
-              }
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Added ${_selected.length} songs to the queue')),
-              );
-              setState(_selected.clear);
-            },
+            onPressed: _selected.isEmpty
+                ? null
+                : () {
+                    for (final s in _selectedSongs) {
+                      audio.addToQueue(s);
+                    }
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Added ${_selected.length} songs to the queue')),
+                    );
+                    _exitSelect();
+                  },
             icon: const Icon(Icons.queue_music_rounded),
           ),
           IconButton(
             tooltip: 'Add to playlist',
-            onPressed: () async {
-              final done = await showAddToPlaylistSheet(context, ref, _selectedSongs);
-              if (done && mounted) setState(_selected.clear);
-            },
+            onPressed: _selected.isEmpty
+                ? null
+                : () async {
+                    final done = await showAddToPlaylistSheet(context, ref, _selectedSongs);
+                    if (done && mounted) _exitSelect();
+                  },
             icon: const Icon(Icons.playlist_add_rounded, color: AppColors.accent),
           ),
         ],
@@ -401,19 +447,24 @@ class _SongsTabState extends ConsumerState<SongsTab> {
 
 class _AlphabetBar extends StatelessWidget {
   final List<String> letters;
+  final String? active;
   final ValueChanged<String> onLetter;
   final VoidCallback onEnd;
-  const _AlphabetBar({required this.letters, required this.onLetter, required this.onEnd});
+  const _AlphabetBar({required this.letters, required this.onLetter, required this.onEnd, this.active});
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, box) {
-      // Fill the available height (bigger targets), capped so letters stay tidy.
-      final slot = (box.maxHeight / letters.length).clamp(16.0, 32.0);
-      final barHeight = slot * letters.length;
+      final height = box.maxHeight;
+      // ALWAYS show every letter that has songs (and #). Letters shrink to fit
+      // the available height instead of being skipped.
+      final shown = letters;
+      final slot = min(30.0, height / shown.length);
+      final barHeight = slot * shown.length;
+
       void hit(Offset p) {
-        final i = (p.dy / slot).floor().clamp(0, letters.length - 1);
-        onLetter(letters[i]);
+        final f = (p.dy / barHeight).clamp(0.0, 0.9999);
+        onLetter(letters[(f * letters.length).floor()]);
       }
 
       return Align(
@@ -430,21 +481,38 @@ class _AlphabetBar extends StatelessWidget {
             width: 40,
             height: barHeight,
             decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.25),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.white.withValues(alpha: active != null ? 0.14 : 0.08),
+                  Colors.white.withValues(alpha: active != null ? 0.08 : 0.03),
+                ],
+              ),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Column(
               children: [
-                for (final l in letters)
+                for (final l in shown)
                   SizedBox(
-                    height: slot,
+                    height: barHeight / shown.length,
                     child: Center(
-                      child: Text(
-                        l,
-                        style: TextStyle(
-                          fontSize: (slot * 0.72).clamp(12.0, 18.0),
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textSecondary,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 120),
+                        width: min(28.0, slot),
+                        height: min(28.0, slot),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: l == active ? AppColors.accent : Colors.transparent,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Text(
+                          l,
+                          style: TextStyle(
+                            fontSize: (slot * 0.66).clamp(8.0, 17.0),
+                            fontWeight: FontWeight.w800,
+                            color: l == active ? Colors.black : AppColors.textSecondary,
+                          ),
                         ),
                       ),
                     ),

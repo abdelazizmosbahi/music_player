@@ -10,6 +10,9 @@ class MediaRepository {
   final DatabaseHelper _db = DatabaseHelper.instance;
   final LocalMediaScanner _scanner = LocalMediaScanner();
 
+  /// Number of songs added/changed/removed by the last library scan.
+  static int lastScanChanges = 0;
+
   /// Fires whenever play history changes (so "Recently played" can refresh).
   static final StreamController<void> _historyChanges = StreamController<void>.broadcast();
   static Stream<void> get historyChanges => _historyChanges.stream;
@@ -25,7 +28,9 @@ class MediaRepository {
     if (deviceSongs.isEmpty) return deviceSongs; // permission/scan problem: keep DB
 
     final db = await _db.database;
-    final existingRows = await db.query('songs', columns: ['id', 'userEdited']);
+    final existingRows = await db.query('songs',
+        columns: ['id', 'userEdited', 'filePath', 'durationMs', 'title', 'artist', 'album', 'genre']);
+    final byId = {for (final r in existingRows) r['id'] as String: r};
     final existingIds = existingRows.map((r) => r['id'] as String).toSet();
     final editedIds = existingRows
         .where((r) => (r['userEdited'] as int? ?? 0) == 1)
@@ -34,8 +39,21 @@ class MediaRepository {
     final deviceIds = deviceSongs.map((s) => s.id).toSet();
 
     final batch = db.batch();
+    var changes = 0;
     for (final s in deviceSongs) {
       if (existingIds.contains(s.id)) {
+        // Skip unchanged songs: rewriting every row on each launch was slow.
+        final old = byId[s.id]!;
+        final edited = editedIds.contains(s.id);
+        final same = old['filePath'] == s.filePath &&
+            old['durationMs'] == s.duration.inMilliseconds &&
+            (edited ||
+                (old['title'] == s.title &&
+                    old['artist'] == s.artist &&
+                    old['album'] == s.album &&
+                    (s.genre.isEmpty || old['genre'] == s.genre)));
+        if (same) continue;
+        changes++;
         // Keep favorites/plays. Take fresh tags from the file unless the user
         // edited this song in the app (then their version wins).
         batch.update(
@@ -47,6 +65,7 @@ class MediaRepository {
               'title': s.title,
               'artist': s.artist,
               'album': s.album,
+              if (s.genre.isNotEmpty) 'genre': s.genre,
             },
           },
           where: 'id = ?',
@@ -54,12 +73,15 @@ class MediaRepository {
         );
       } else {
         batch.insert('songs', s.toMap(), conflictAlgorithm: ConflictAlgorithm.ignore);
+        changes++;
       }
     }
     for (final id in existingIds.difference(deviceIds)) {
       batch.delete('songs', where: 'id = ?', whereArgs: [id]);
+      changes++;
     }
-    await batch.commit(noResult: true);
+    if (changes > 0) await batch.commit(noResult: true);
+    lastScanChanges = changes;
 
     return deviceSongs;
   }
@@ -136,6 +158,7 @@ class MediaRepository {
       'genre': song.genre,
       'year': song.year,
       'albumArtPath': song.albumArtPath,
+      'version': song.version,
       'userEdited': 1,
     }, song.id);
   }

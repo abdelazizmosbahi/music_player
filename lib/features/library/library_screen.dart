@@ -9,6 +9,8 @@ import 'widgets/artists_tab.dart';
 import 'widgets/playlists_tab.dart';
 import 'widgets/folders_tab.dart';
 import 'widgets/library_search.dart';
+import 'widgets/genres_tab.dart';
+import '../../core/back_dispatcher.dart';
 import '../../providers/media_provider.dart';
 import '../playlists/widgets/create_playlist_dialog.dart';
 
@@ -27,6 +29,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   final _searchController = TextEditingController();
   bool _searching = false;
   String _query = '';
+  Object? _backToken;
 
   static const _tabs = [
     Tab(text: 'Songs'),
@@ -34,6 +37,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     Tab(text: 'Artists'),
     Tab(text: 'Playlists'),
     Tab(text: 'Folders'),
+    Tab(text: 'Genres'),
   ];
 
   @override
@@ -44,6 +48,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       vsync: this,
       initialIndex: ref.read(libraryTabProvider),
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _backToken = BackDispatcher.register(context, () {
+        if (!_searching) return false;
+        setState(() {
+          _searching = false;
+          _query = '';
+          _searchController.clear();
+        });
+        return true;
+      });
+    });
     _tabController.addListener(() {
       ref.read(libraryTabProvider.notifier).state = _tabController.index;
     });
@@ -51,6 +67,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   @override
   void dispose() {
+    if (_backToken != null) BackDispatcher.unregister(_backToken!);
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -166,6 +183,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 ArtistsTab(),
                 PlaylistsTab(),
                 FoldersTab(),
+                GenresTab(),
               ],
             ),
           ),

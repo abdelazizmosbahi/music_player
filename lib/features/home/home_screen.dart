@@ -15,8 +15,68 @@ import '../library/library_screen.dart' show libraryTabProvider;
 import '../main_navigation_shell.dart' show currentIndexProvider;
 import 'song_list_screen.dart';
 
-class HomeScreen extends ConsumerWidget {
+/// Home with a "back to top" button that appears after scrolling down the
+/// song list, so Quick Access & co. are one tap away.
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final _scroll = ScrollController();
+  bool _showTop = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      final show = _scroll.offset > 700;
+      if (show != _showTop) setState(() => _showTop = show);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        _HomeContent(controller: _scroll),
+        Positioned(
+          right: 16,
+          bottom: 96, // above the mini player
+          child: AnimatedScale(
+            scale: _showTop ? 1 : 0,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutBack,
+            child: FloatingActionButton.small(
+              heroTag: 'home_top',
+              backgroundColor: AppColors.accent,
+              foregroundColor: Colors.black,
+              tooltip: 'Back to top',
+              onPressed: () => _scroll.animateTo(
+                0,
+                duration: Duration(milliseconds: (_scroll.offset / 12).clamp(250, 700).round()),
+                curve: Curves.easeOutCubic,
+              ),
+              child: const Icon(Icons.keyboard_arrow_up_rounded, size: 28),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _HomeContent extends ConsumerWidget {
+  final ScrollController controller;
+  const _HomeContent({required this.controller});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -33,6 +93,7 @@ class HomeScreen extends ConsumerWidget {
           ref.invalidate(recentlyPlayedProvider);
         },
         child: CustomScrollView(
+          controller: controller,
           slivers: [
             // App Bar
             SliverToBoxAdapter(

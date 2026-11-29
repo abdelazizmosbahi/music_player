@@ -23,6 +23,9 @@ class SyncedLyricsView extends ConsumerStatefulWidget {
   /// Where the active line sits vertically (0 = top, 1 = bottom).
   final double alignment;
 
+  /// Color for lines not sung yet (e.g. a tint of the cover). Null = theme default.
+  final Color? upcomingColor;
+
   const SyncedLyricsView({
     super.key,
     required this.data,
@@ -31,6 +34,7 @@ class SyncedLyricsView extends ConsumerStatefulWidget {
     this.fontSize = 26,
     this.padding = const EdgeInsets.fromLTRB(24, 24, 24, 220),
     this.alignment = 0.32,
+    this.upcomingColor,
   });
 
   @override
@@ -120,9 +124,9 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
       }
     });
 
-    final upcoming = ref.watch(playerThemeProvider).isVeryDark
+    final upcoming = widget.upcomingColor ?? (ref.watch(playerThemeProvider).isVeryDark
         ? Colors.white.withValues(alpha: 0.35)
-        : Colors.black.withValues(alpha: 0.55);
+        : Colors.black.withValues(alpha: 0.55));
 
     return Stack(
       children: [

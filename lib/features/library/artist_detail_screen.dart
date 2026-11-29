@@ -8,6 +8,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../data/models/artist.dart';
 import '../../providers/media_provider.dart';
 import '../../shared_widgets/song_tile.dart';
+import '../../shared_widgets/song_selection.dart';
 import '../../shared_widgets/artist_avatar.dart';
 
 class ArtistDetailScreen extends ConsumerWidget {
@@ -17,9 +18,15 @@ class ArtistDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      // Mini-player on pushed pages too (the main tabs' one is covered here).
-      bottomNavigationBar: const SafeArea(top: false, child: MiniPlayer()),
+    final sel = ref.watch(songSelectionProvider('artist_${artist.id}'));
+    return PopScope(
+      canPop: !sel.active,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) sel.clear(); // Back leaves select mode first
+      },
+      child: Scaffold(
+      // Mini-player normally; selection actions while selecting.
+      bottomNavigationBar: SelectionBottomBar(selection: sel, songs: artist.songs),
       backgroundColor: AppColors.background,
       body: CustomScrollView(
         slivers: [
@@ -34,6 +41,7 @@ class ArtistDetailScreen extends ConsumerWidget {
                 maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
             actions: [
+              SelectButton(sel),
               IconButton(
                 onPressed: () => ref.read(audioServiceProvider).playPlaylist(artist.songs),
                 icon: const Icon(Icons.shuffle_rounded),
@@ -67,14 +75,17 @@ class ArtistDetailScreen extends ConsumerWidget {
               (context, index) {
                 return SongTile(
                   song: artist.songs[index],
-onLongPress: () => showAddToPlaylistSheet(context, ref, [artist.songs[index]]),
+onLongPress: () => sel.toggle(artist.songs[index]),
+                  leading: sel.active ? selectionTick(sel.ids.contains(artist.songs[index].id)) : null,
+                  animate: false,
                   index: index,
                   showIndex: false,
                   onTap: () {
-                    ref.read(audioServiceProvider).playSong(
-                      artist.songs[index],
-                      fromList: artist.songs,
-                    );
+                    if (sel.active) {
+                      sel.toggle(artist.songs[index]);
+                      return;
+                    }
+                    ref.read(audioServiceProvider).playSong(artist.songs[index], fromList: artist.songs);
                   },
                 );
               },
@@ -84,6 +95,7 @@ onLongPress: () => showAddToPlaylistSheet(context, ref, [artist.songs[index]]),
           const SliverPadding(padding: EdgeInsets.only(bottom: 100)),
         ],
       ),
+    ),
     );
   }
 

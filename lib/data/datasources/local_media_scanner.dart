@@ -89,6 +89,7 @@ class LocalMediaScanner {
       title: audio.title.isNotEmpty ? audio.title : 'Unknown',
       artist: audio.artist ?? 'Unknown Artist',
       album: audio.album ?? 'Unknown Album',
+      genre: (audio.genre ?? '').trim(),
       filePath: audio.data,
       duration: Duration(milliseconds: audio.duration ?? 0),
       dateAdded: DateTime.fromMillisecondsSinceEpoch(

@@ -1,4 +1,5 @@
 import 'marquee_text.dart';
+import 'version_badge.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -67,10 +68,20 @@ class MiniPlayer extends ConsumerWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        MarqueeText(
-                          currentSong.title,
-                          key: ValueKey('mini_${currentSong.id}'),
-                          style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w500),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: MarqueeText(
+                                currentSong.title,
+                                key: ValueKey('mini_${currentSong.id}'),
+                                style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w500),
+                              ),
+                            ),
+                            if (currentSong.version.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              VersionBadge(currentSong.version, fontSize: 9),
+                            ],
+                          ],
                         ),
                         const SizedBox(height: 2),
                         Text(

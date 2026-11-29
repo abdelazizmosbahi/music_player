@@ -81,6 +81,9 @@ Future<void> _initAudioService() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       audioHandler.crossfadeSeconds = prefs.getInt(AppConstants.keyCrossfadeDuration) ?? 6;
+      final style = prefs.getString('transition_style');
+      audioHandler.transitionStyle = TransitionStyle.values
+          .firstWhere((s) => s.name == style, orElse: () => TransitionStyle.crossfade);
     } catch (_) {}
 
     audioService = AudioPlayerService(audioHandler);

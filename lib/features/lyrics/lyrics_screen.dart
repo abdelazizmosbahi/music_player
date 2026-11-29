@@ -13,6 +13,7 @@ import '../../services/native_bridge.dart';
 import 'lyrics_editor_screen.dart';
 import 'lyrics_save_helper.dart';
 import 'animated_lyrics_screen.dart';
+import 'lyrics_background.dart';
 import 'lyrics_offset_sheet.dart';
 import 'lyrics_search_sheet.dart';
 import 'lyrics_sync_screen.dart';
@@ -63,9 +64,8 @@ class _LyricsScreenState extends ConsumerState<LyricsScreen> {
     }
     return Scaffold(
       backgroundColor: Colors.black,
-      body: PlayerBackground(
+      body: LyricsBackground(
         song: song,
-        strong: true,
         child: SafeArea(
         child: Column(
           children: [
@@ -79,6 +79,7 @@ class _LyricsScreenState extends ConsumerState<LyricsScreen> {
                           ? AnimatedLyricsStage(key: ValueKey('anim_${song?.id}'), data: data)
                           : SyncedLyricsView(
                           key: ValueKey('lyrics_${song?.id}'),
+                          upcomingColor: song == null ? null : ref.watch(coverToneProvider(song)).valueOrNull?.upcoming,
                           data: data,
                           header: _UnsyncedBanner(song: song, data: data),
                           footer: _buildFooter(song, data),
@@ -386,6 +387,7 @@ class _BottomControls extends ConsumerWidget {
     final dur = ref.watch(playerDurationProvider).valueOrNull ?? Duration.zero;
     final playing = ref.watch(isPlayingProvider).valueOrNull ?? false;
     final audio = ref.read(audioServiceProvider);
+    final seek = ref.watch(lyricsSettingsProvider.select((s) => s.seekSeconds));
     final max = dur.inMilliseconds.toDouble();
 
     return Padding(
@@ -427,6 +429,8 @@ class _BottomControls extends ConsumerWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
+              _SeekButton(seconds: -seek, onTap: () => audio.seekRelative(Duration(seconds: -seek))),
+              const Spacer(),
               IconButton(
                 onPressed: audio.skipToPrevious,
                 icon: const Icon(Icons.skip_previous_rounded, color: Colors.white, size: 32),
@@ -447,9 +451,48 @@ class _BottomControls extends ConsumerWidget {
                 onPressed: audio.skipToNext,
                 icon: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 32),
               ),
+              const Spacer(),
+              _SeekButton(seconds: seek, onTap: () => audio.seekRelative(Duration(seconds: seek))),
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// ⏪ / ⏩ button showing how many seconds it jumps (set in Settings).
+class _SeekButton extends StatelessWidget {
+  final int seconds; // negative = back
+  final VoidCallback onTap;
+  const _SeekButton({required this.seconds, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final back = seconds < 0;
+    return InkResponse(
+      onTap: onTap,
+      radius: 28,
+      child: SizedBox(
+        width: 48,
+        height: 48,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Transform(
+              alignment: Alignment.center,
+              transform: back ? Matrix4.identity() : (Matrix4.identity()..scale(-1.0, 1.0)),
+              child: const Icon(Icons.replay_rounded, color: Colors.white, size: 40),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                '${seconds.abs()}',
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -6,6 +6,7 @@ import '../core/theme/app_colors.dart';
 import '../core/theme/app_text_styles.dart';
 import '../data/datasources/local_media_scanner.dart';
 import '../providers/media_provider.dart';
+import '../data/repositories/media_repository.dart';
 
 class PermissionGate extends ConsumerStatefulWidget {
   final Widget child;
@@ -39,7 +40,13 @@ class _PermissionGateState extends ConsumerState<PermissionGate> {
     }
 
     setState(() { _hasPermission = true; _isLoading = false; });
-    await _scanMedia();
+    // Show the saved library right away; rescan once the first screens have
+    // settled so the scan doesn't compete with startup.
+    // (First launch with an empty library: scan immediately.)
+    if (await ref.read(mediaRepositoryProvider).hasMedia()) {
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+    }
+    if (mounted) await _scanMedia();
   }
 
   Future<void> _requestPermission() async {
@@ -70,15 +77,17 @@ class _PermissionGateState extends ConsumerState<PermissionGate> {
 
   Future<void> _scanMedia() async {
     if (_hasScanned) return;
-    setState(() => ref.read(isScanningProvider.notifier).state = true);
+    ref.read(isScanningProvider.notifier).state = true;
 
     final repo = ref.read(mediaRepositoryProvider);
+    final hadSongs = await repo.hasMedia();
     await repo.refreshMediaLibrary();
 
     _hasScanned = true;
-    setState(() {
-      ref.read(isScanningProvider.notifier).state = false;
-    });
+    if (!mounted) return;
+    ref.read(isScanningProvider.notifier).state = false;
+    // Only reload the lists if the scan actually changed something.
+    if (hadSongs && MediaRepository.lastScanChanges == 0) return;
     ref.invalidate(allSongsProvider);
     ref.invalidate(recentlyPlayedProvider);
     ref.invalidate(allAlbumsProvider);

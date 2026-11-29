@@ -7,6 +7,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../data/models/song.dart';
 import '../../providers/media_provider.dart';
 import '../../shared_widgets/song_tile.dart';
+import '../../shared_widgets/song_selection.dart';
 
 /// Simple full-screen list of songs (Liked Songs, Recently Added, …).
 class SongListScreen extends ConsumerStatefulWidget {
@@ -43,15 +44,21 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     final songs = _songs;
     final audio = ref.read(audioServiceProvider);
     final current = ref.watch(currentSongProvider).valueOrNull;
+    final sel = ref.watch(songSelectionProvider('list_${widget.title}'));
 
-    return Scaffold(
-      // Mini-player on pushed pages too (the main tabs' one is covered here).
-      bottomNavigationBar: const SafeArea(top: false, child: MiniPlayer()),
+    return PopScope(
+      canPop: !sel.active,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) sel.clear();
+      },
+      child: Scaffold(
+      bottomNavigationBar: SelectionBottomBar(selection: sel, songs: songs ?? const []),
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: Text(widget.title, style: AppTextStyles.headingSmall),
         actions: [
           if (songs != null && songs.isNotEmpty) ...[
+            SelectButton(sel),
             IconButton(
               tooltip: 'Shuffle',
               onPressed: () {
@@ -86,11 +93,14 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                   itemCount: songs.length,
                   itemBuilder: (_, i) => SongTile(
                     song: songs[i],
-                    onLongPress: () => showAddToPlaylistSheet(context, ref, [songs[i]]),
+                    animate: false,
+                    leading: sel.active ? selectionTick(sel.ids.contains(songs[i].id)) : null,
+                    onLongPress: () => sel.toggle(songs[i]),
                     isPlaying: current?.id == songs[i].id,
-                    onTap: () => audio.playSong(songs[i], fromList: songs),
+                    onTap: () => sel.active ? sel.toggle(songs[i]) : audio.playSong(songs[i], fromList: songs),
                   ),
                 ),
+    ),
     );
   }
 }

@@ -5,6 +5,7 @@ import '../core/theme/app_text_styles.dart';
 import '../core/utils/duration_formatter.dart';
 import '../data/models/song.dart';
 import 'album_art_placeholder.dart';
+import 'version_badge.dart';
 
 class SongTile extends StatelessWidget {
   final Song song;
@@ -16,6 +17,10 @@ class SongTile extends StatelessWidget {
   final bool isPlaying;
   final bool isCompact;
   final Widget? trailing;
+  final Widget? leading;
+
+  /// Fade/slide in when built. Off for long lists (jumping builds many rows).
+  final bool animate;
 
   const SongTile({
     super.key,
@@ -28,11 +33,13 @@ class SongTile extends StatelessWidget {
     this.isPlaying = false,
     this.isCompact = false,
     this.trailing,
+    this.leading,
+    this.animate = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
+    final tile = Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
@@ -45,6 +52,7 @@ class SongTile extends StatelessWidget {
           ),
           child: Row(
             children: [
+              if (leading != null) ...[leading!, const SizedBox(width: 10)],
               // Album art
               if (showIndex && index != null && !isPlaying)
                 SizedBox(
@@ -70,16 +78,26 @@ class SongTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      song.title,
-                      style: isPlaying
-                          ? AppTextStyles.bodyMedium.copyWith(
-                              color: AppColors.accent,
-                              fontWeight: FontWeight.w600,
-                            )
-                          : AppTextStyles.bodyMedium,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            song.title,
+                            style: isPlaying
+                                ? AppTextStyles.bodyMedium.copyWith(
+                                    color: AppColors.accent,
+                                    fontWeight: FontWeight.w600,
+                                  )
+                                : AppTextStyles.bodyMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (song.version.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          VersionBadge(song.version, fontSize: 9),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -123,6 +141,7 @@ class SongTile extends StatelessWidget {
           ),
         ),
       ),
-    ).animate().fadeIn(duration: 200.ms).slideX(begin: 0.02, end: 0);
+    );
+    return animate ? tile.animate().fadeIn(duration: 200.ms).slideX(begin: 0.02, end: 0) : tile;
   }
 }

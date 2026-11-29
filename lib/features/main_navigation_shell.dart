@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../core/back_dispatcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme/app_colors.dart';
 import 'home/home_screen.dart';
@@ -17,6 +19,30 @@ class MainNavigationShell extends ConsumerStatefulWidget {
 
 class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
   late final List<Widget> _screens;
+  DateTime? _lastBack;
+
+  /// Back: a tab's own step first (select mode, folder up), then go to Home,
+  /// then on Home a second press within 2 seconds exits the app.
+  void _onBack() {
+    if (BackDispatcher.dispatch()) return;
+    final index = ref.read(currentIndexProvider);
+    if (index != 0) {
+      ref.read(currentIndexProvider.notifier).state = 0;
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastBack != null && now.difference(_lastBack!) < const Duration(seconds: 2)) {
+      SystemNavigator.pop();
+      return;
+    }
+    _lastBack = now;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(
+        content: Text('Press back again to exit'),
+        duration: Duration(seconds: 2),
+      ));
+  }
 
   @override
   void initState() {
@@ -32,7 +58,12 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
   Widget build(BuildContext context) {
     final currentIndex = ref.watch(currentIndexProvider);
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBack();
+      },
+      child: Scaffold(
       body: Stack(
         children: [
           // Main content
@@ -73,6 +104,7 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
           ),
         ],
       ),
+    ),
     );
   }
 }

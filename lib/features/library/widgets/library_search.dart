@@ -16,6 +16,7 @@ import '../../playlists/playlist_detail_screen.dart';
 import '../album_detail_screen.dart';
 import '../artist_detail_screen.dart';
 import 'folders_tab.dart';
+import 'genres_tab.dart';
 
 /// Results for the Library search box: songs, artists, albums, playlists, folders.
 class LibrarySearchResults extends ConsumerWidget {
@@ -49,6 +50,9 @@ class LibrarySearchResults extends ConsumerWidget {
         .cast<Playlist>()
         .where((p) => has(p.name))
         .toList();
+    final genres = (ref.watch(genresProvider).valueOrNull ?? const <Genre>[])
+        .where((g) => !g.unknown && has(g.name))
+        .toList();
     final folders = <FolderNode>[];
     void walk(FolderNode n) {
       for (final c in n.children.values) {
@@ -60,7 +64,7 @@ class LibrarySearchResults extends ConsumerWidget {
     final tree = ref.watch(folderTreeProvider).valueOrNull;
     if (tree != null) walk(tree);
 
-    if (songs.isEmpty && artists.isEmpty && albums.isEmpty && playlists.isEmpty && folders.isEmpty) {
+    if (songs.isEmpty && artists.isEmpty && albums.isEmpty && playlists.isEmpty && folders.isEmpty && genres.isEmpty) {
       return Center(child: Text('No results for "$query"', style: AppTextStyles.bodyMediumSecondary));
     }
 
@@ -132,6 +136,24 @@ class LibrarySearchResults extends ConsumerWidget {
                 MaterialPageRoute<void>(builder: (_) => PlaylistDetailScreen(playlist: p)),
               ),
             ),
+        ],
+        if (genres.isNotEmpty) ...[
+          title('Genres', genres.length),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final g in genres)
+                  ActionChip(
+                    avatar: CircleAvatar(backgroundColor: genreColor(g.name), radius: 6),
+                    label: Text('${g.name} · ${g.songs.length}'),
+                    onPressed: () => openGenre(context, g),
+                  ),
+              ],
+            ),
+          ),
         ],
         if (folders.isNotEmpty) ...[
           title('Folders', folders.length),

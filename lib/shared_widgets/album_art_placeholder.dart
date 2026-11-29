@@ -1,9 +1,45 @@
+import 'dart:collection';
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import '../core/theme/app_colors.dart';
 
-class AlbumArtPlaceholder extends StatelessWidget {
+/// App-wide memory cache of small cover images. Each cover is asked from
+/// Android once; afterwards it shows instantly (no re-query on every rebuild,
+/// which made lists flicker and stutter).
+class ArtworkCache {
+  ArtworkCache._();
+  static const _max = 500;
+  static final _cache = LinkedHashMap<int, Uint8List?>();
+  static final _inflight = <int, Future<Uint8List?>>{};
+  static final _query = OnAudioQuery();
+
+  static bool has(int id) => _cache.containsKey(id);
+
+  static Uint8List? peek(int id) {
+    final v = _cache.remove(id);
+    if (v != null || _cache.containsKey(id)) return v;
+    _cache[id] = v; // keep LRU order
+    return v;
+  }
+
+  static Future<Uint8List?> load(int id) {
+    if (_cache.containsKey(id)) return Future.value(peek(id));
+    return _inflight[id] ??= _query
+        .queryArtwork(id, ArtworkType.AUDIO, size: 200, quality: 85)
+        .then<Uint8List?>((b) => (b == null || b.isEmpty) ? null : b)
+        .catchError((_) => null)
+        .then((b) {
+      _cache[id] = b;
+      if (_cache.length > _max) _cache.remove(_cache.keys.first);
+      _inflight.remove(id);
+      return b;
+    });
+  }
+}
+
+class AlbumArtPlaceholder extends StatefulWidget {
   final double size;
   final String? title;
   final int? songId;
@@ -20,39 +56,69 @@ class AlbumArtPlaceholder extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    if (songId != null) {
-      return QueryArtworkWidget(
-        id: songId!,
-        type: ArtworkType.AUDIO,
-        artworkBorder: borderRadius,
-        artworkWidth: size,
-        artworkHeight: size,
-        size: 256,
-        quality: 100,
-        artworkQuality: FilterQuality.high,
-        nullArtworkWidget: _buildGradient(),
-      );
+  State<AlbumArtPlaceholder> createState() => _AlbumArtPlaceholderState();
+}
+
+class _AlbumArtPlaceholderState extends State<AlbumArtPlaceholder> {
+  Uint8List? _bytes;
+  int? _for;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(covariant AlbumArtPlaceholder old) {
+    super.didUpdateWidget(old);
+    if (old.songId != widget.songId) _resolve();
+  }
+
+  void _resolve() {
+    final id = widget.songId;
+    _for = id;
+    if (id == null) {
+      _bytes = null;
+      return;
     }
-    return _buildGradient();
+    if (ArtworkCache.has(id)) {
+      _bytes = ArtworkCache.peek(id); // instant, no flicker
+      return;
+    }
+    _bytes = null;
+    ArtworkCache.load(id).then((b) {
+      if (mounted && _for == id && b != null) setState(() => _bytes = b);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = _bytes;
+    if (b == null) return _buildGradient();
+    final px = (widget.size * MediaQuery.devicePixelRatioOf(context)).round();
+    return ClipRRect(
+      borderRadius: widget.borderRadius,
+      child: Image.memory(
+        b,
+        width: widget.size,
+        height: widget.size,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        cacheWidth: px,
+        filterQuality: FilterQuality.medium,
+      ),
+    );
   }
 
   Widget _buildGradient() {
-    final gradient = AppColors.gradientFromString(title ?? 'music');
-
+    final gradient = AppColors.gradientFromString(widget.title ?? 'music');
     return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        gradient: gradient,
-        borderRadius: borderRadius,
-      ),
+      width: widget.size,
+      height: widget.size,
+      decoration: BoxDecoration(gradient: gradient, borderRadius: widget.borderRadius),
       child: Center(
-        child: Icon(
-          icon,
-          color: Colors.white.withOpacity(0.7),
-          size: size * 0.4,
-        ),
+        child: Icon(widget.icon, color: Colors.white.withValues(alpha: 0.7), size: widget.size * 0.4),
       ),
     );
   }
@@ -66,10 +132,5 @@ Color colorFromString(String input) {
 
 Color randomColor() {
   final random = Random();
-  return HSLColor.fromAHSL(
-    1.0,
-    random.nextDouble() * 360,
-    0.6,
-    0.6,
-  ).toColor();
+  return HSLColor.fromAHSL(1.0, random.nextDouble() * 360, 0.6, 0.6).toColor();
 }

@@ -62,6 +62,7 @@ class AudioPlayerService {
           id: id,
           title: item.title,
           artist: item.extras?['artist'] as String? ?? item.artist ?? 'Unknown',
+          version: item.extras?['version'] as String? ?? '',
           album: item.album ?? 'Unknown',
           duration: item.duration ?? Duration.zero,
           filePath: filePath,
@@ -74,7 +75,8 @@ class AudioPlayerService {
           a?.artist == b?.artist &&
           a?.album == b?.album &&
           a?.albumArtPath == b?.albumArtPath &&
-          a?.duration == b?.duration);
+          a?.duration == b?.duration &&
+          a?.version == b?.version);
 
   Duration get position => player.position;
   Duration get duration => player.duration ?? Duration.zero;
@@ -87,6 +89,8 @@ class AudioPlayerService {
 
   int get crossfadeSeconds => _audioHandler.crossfadeSeconds;
   set crossfadeSeconds(int s) => _audioHandler.crossfadeSeconds = s;
+  TransitionStyle get transitionStyle => _audioHandler.transitionStyle;
+  set transitionStyle(TransitionStyle s) => _audioHandler.transitionStyle = s;
   List<Song> get queue => _audioHandler.songQueue;
   int get currentIndex => _audioHandler.currentIndex;
   TrackRepeatMode get repeatMode => _audioHandler.repeatMode;

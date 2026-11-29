@@ -208,6 +208,8 @@ class MainActivity : AudioServiceActivity() {
                             FieldKey.ALBUM to call.argument<String>("album"),
                             FieldKey.GENRE to call.argument<String>("genre"),
                             FieldKey.YEAR to call.argument<String>("year"),
+                            // ID3 TIT3 / "subtitle": the standard tag for version info.
+                            FieldKey.SUBTITLE to call.argument<String>("version"),
                         )
                         val artPath = call.argument<String>("artPath")
                         io.execute {

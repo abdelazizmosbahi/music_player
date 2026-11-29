@@ -26,6 +26,7 @@ import '../../services/music_video_service.dart';
 import 'music_video.dart';
 import '../lyrics/lyric_text.dart';
 import 'player_styles.dart';
+import '../../shared_widgets/version_badge.dart';
 import 'song_story_overlay.dart';
 import 'up_next_card.dart';
 import '../sleep_timer/sleep_timer_screen.dart';
@@ -283,19 +284,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               ],
             ),
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                tooltip: 'Player style',
-                onPressed: () => showPlayerStylePicker(context, ref),
-                icon: Icon(ref.watch(playerStyleProvider).icon, size: 24),
-              ),
-              IconButton(
-                onPressed: () => _showMoreOptions(song),
-                icon: const Icon(Icons.more_vert_rounded, size: 24),
-              ),
-            ],
+          IconButton(
+            onPressed: () => _showMoreOptions(song),
+            icon: const Icon(Icons.more_vert_rounded, size: 24),
           ),
         ],
       ),
@@ -314,7 +305,17 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Long titles slide slowly instead of being cut with '…'.
-                MarqueeText(song.title, key: ValueKey('t_${song.id}'), style: AppTextStyles.nowPlayingTitle),
+                Row(
+                  children: [
+                    Flexible(
+                      child: MarqueeText(song.title, key: ValueKey('t_${song.id}'), style: AppTextStyles.nowPlayingTitle),
+                    ),
+                    if (song.version.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      VersionBadge(song.version, fontSize: 11),
+                    ],
+                  ],
+                ),
                 const SizedBox(height: 4),
                 MarqueeText(song.artist, key: ValueKey('a_${song.id}'), style: AppTextStyles.nowPlayingArtist),
               ],
@@ -591,6 +592,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     final artistController = TextEditingController(text: song.artist);
     final albumController = TextEditingController(text: song.album);
     final genreController = TextEditingController(text: song.genre);
+    final versionController = TextEditingController(text: song.version);
     final yearController = TextEditingController(
       text: song.year > 0 ? song.year.toString() : '',
     );
@@ -694,6 +696,27 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                   keyboardType: TextInputType.number)),
                               ],
                             ),
+                            const SizedBox(height: 12),
+                            _buildEditField(versionController, 'Version (OG, Demo, Edit, V2…)'),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final v in const ['OG', 'Demo', 'Edit', 'Remix', 'Live', 'Acoustic',
+                                    'Sped up', 'Slowed', 'Extended', 'V2', 'V3'])
+                                  GestureDetector(
+                                    onTap: () => setSheetState(() => versionController.text = v),
+                                    child: VersionBadge(v, fontSize: 11),
+                                  ),
+                                if (versionController.text.isNotEmpty)
+                                  ActionChip(
+                                    label: const Text('Clear'),
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => setSheetState(versionController.clear),
+                                  ),
+                              ],
+                            ),
                             const SizedBox(height: 16),
                             ListTile(
                               contentPadding: EdgeInsets.zero,
@@ -739,6 +762,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                 final album = albumController.text.trim();
                                 final genre = genreController.text.trim();
                                 final year = int.tryParse(yearController.text.trim()) ?? 0;
+                                final version = versionController.text.trim();
 
                                 if (title.isEmpty) {
                                   ScaffoldMessenger.of(context).showSnackBar(
@@ -766,6 +790,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                   album: album,
                                   genre: genre,
                                   year: year,
+                                  version: version,
                                   albumArtPath: savedArtPath ?? song.albumArtPath,
                                   clearAlbumArt: false,
                                 );
@@ -798,6 +823,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                       album: changed(album, song.album),
                                       genre: changed(genre, song.genre),
                                       year: changed(year > 0 ? '$year' : '', song.year > 0 ? '${song.year}' : ''),
+                                      version: changed(version, song.version),
                                       artPath: savedArtPath,
                                     );
                                   } else {

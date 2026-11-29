@@ -338,14 +338,20 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
             if (_texts.isNotEmpty && _stamps[selected] != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                // Wrap (not Row): label + 4 chips didn't fit on narrow screens.
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 4,
+                  runSpacing: 4,
                   children: [
-                    Text('Adjust line ${selected + 1}: ', style: AppTextStyles.bodySmallSecondary),
+                    Text('Adjust line ${selected + 1}:', style: AppTextStyles.bodySmallSecondary),
                     for (final ms in const [-500, -100, 100, 500])
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        padding: EdgeInsets.zero,
                         child: ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           label: Text('${ms > 0 ? '+' : ''}${(ms / 1000).toStringAsFixed(1)}s'),
                           onPressed: () => _nudge(ms),
                           backgroundColor: AppColors.card,

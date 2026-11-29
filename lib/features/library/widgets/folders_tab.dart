@@ -6,6 +6,7 @@ import '../../../data/models/song.dart';
 import '../../../providers/media_provider.dart';
 import '../../../shared_widgets/song_tile.dart';
 import '../../playlists/add_to_playlist_sheet.dart';
+import '../../../core/back_dispatcher.dart';
 
 /// A folder in the music tree: its subfolders and the songs directly inside.
 class FolderNode {
@@ -82,6 +83,26 @@ class FoldersTab extends ConsumerStatefulWidget {
 class _FoldersTabState extends ConsumerState<FoldersTab> {
   /// Path from the root to the open folder.
   final List<FolderNode> _stack = [];
+  Object? _backToken;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _backToken = BackDispatcher.register(context, () {
+        if (_stack.isEmpty) return false;
+        setState(_stack.removeLast);
+        return true;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    if (_backToken != null) BackDispatcher.unregister(_backToken!);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -103,12 +124,7 @@ class _FoldersTabState extends ConsumerState<FoldersTab> {
         final folders = node.sortedChildren;
         final songs = node.songs;
 
-        return PopScope(
-          canPop: resolved.isEmpty,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && _stack.isNotEmpty) setState(_stack.removeLast);
-          },
-          child: Column(
+        return Column(
             children: [
               _Breadcrumb(
                 root: root,
@@ -172,7 +188,6 @@ class _FoldersTabState extends ConsumerState<FoldersTab> {
                 ),
               ),
             ],
-          ),
         );
       },
       loading: () => const Center(child: CircularProgressIndicator(color: AppColors.accent)),

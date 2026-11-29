@@ -9,6 +9,8 @@ import '../../core/constants.dart';
 import '../../providers/media_provider.dart';
 import '../../services/lyrics_service.dart';
 import '../player_theme/player_theme.dart';
+import '../now_playing/player_styles.dart';
+import '../../services/audio_handler.dart' show TransitionStyle;
 import '../../services/lyrics_settings.dart';
 import '../../main.dart' show audioInitError;
 
@@ -55,6 +57,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               await prefs.setInt(AppConstants.keyCrossfadeDuration, value.round());
             },
           ),
+          _buildTransitionPicker(),
           _buildSwitchTile(
             title: 'Gapless Playback',
             subtitle: 'Seamless transitions between songs',
@@ -143,6 +146,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _buildSectionHeader('Appearance'),
           _buildAccentColorPicker(),
           _buildPlayerThemePicker(),
+          _buildActionTile(
+            title: 'Player style',
+            subtitle: '${ref.watch(playerStyleProvider).label} · vinyl, spectrum, bars, pulse…',
+            icon: ref.watch(playerStyleProvider).icon,
+            onTap: () => showPlayerStylePicker(context, ref),
+          ),
 
           // About Section
           _buildSectionHeader('About'),
@@ -204,6 +213,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         subtitle: 'Kept in the music file, so they survive reinstalling the app',
         value: s.autoSaveToFile,
         onChanged: (v) => n.update(s.copyWith(autoSaveToFile: v)),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Lyrics screen skip buttons', style: AppTextStyles.bodyLarge),
+            Text('How far the ⏪ / ⏩ buttons jump', style: AppTextStyles.bodySmallSecondary),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final sec in const [5, 10, 15, 30])
+                  ChoiceChip(
+                    label: Text('${sec}s'),
+                    selected: s.seekSeconds == sec,
+                    onSelected: (_) => n.update(s.copyWith(seekSeconds: sec)),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
       _buildSwitchTile(
         title: 'Animated lyrics',
@@ -383,6 +414,42 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTransitionPicker() {
+    final audio = ref.read(audioServiceProvider);
+    final current = audio.transitionStyle;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Transition between songs', style: AppTextStyles.bodyLarge),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final s in TransitionStyle.values)
+                ChoiceChip(
+                  label: Text(s.label),
+                  selected: s == current,
+                  onSelected: (_) async {
+                    setState(() => audio.transitionStyle = s);
+                    final prefs = await SharedPreferences.getInstance();
+                    await prefs.setString('transition_style', s.name);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(current.description, style: AppTextStyles.bodySmallSecondary),
+          if (current == TransitionStyle.crossfade || current == TransitionStyle.djMix)
+            Text('Uses the Crossfade length above (DJ mix: at least 8 s).',
+                style: AppTextStyles.bodySmallSecondary),
         ],
       ),
     );

@@ -22,7 +22,7 @@ class AppConstants {
 
   // Database
   static const String dbName = 'localwave.db';
-  static const int dbVersion = 3;
+  static const int dbVersion = 4;
 
   // Audio
   static const Duration crossfadeDuration = Duration(seconds: 3);

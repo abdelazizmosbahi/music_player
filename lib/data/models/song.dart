@@ -12,6 +12,9 @@ class Song {
   final String genre;
   final int year;
 
+  /// Version label shown next to the title (OG, Demo, Edit, V2, …).
+  final String version;
+
   const Song({
     required this.id,
     required this.title,
@@ -25,6 +28,7 @@ class Song {
     this.playCount = 0,
     this.genre = '',
     this.year = 0,
+    this.version = '',
   });
 
   Song copyWith({
@@ -41,6 +45,7 @@ class Song {
     int? playCount,
     String? genre,
     int? year,
+    String? version,
   }) {
     return Song(
       id: id ?? this.id,
@@ -55,6 +60,7 @@ class Song {
       playCount: playCount ?? this.playCount,
       genre: genre ?? this.genre,
       year: year ?? this.year,
+      version: version ?? this.version,
     );
   }
 
@@ -72,6 +78,7 @@ class Song {
       'playCount': playCount,
       'genre': genre,
       'year': year,
+      'version': version,
     };
   }
 
@@ -89,6 +96,7 @@ class Song {
       playCount: (map['playCount'] as int?) ?? 0,
       genre: (map['genre'] as String?) ?? '',
       year: (map['year'] as int?) ?? 0,
+      version: (map['version'] as String?) ?? '',
     );
   }
 

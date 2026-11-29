@@ -1,16 +1,29 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:rxdart/rxdart.dart';
 import '../data/models/song.dart';
+import 'transition_fx.dart';
 
 class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Two players that swap roles: [_player] is the one you hear; [_standby]
   /// preloads the next song so a crossfade can start instantly (no loading,
   /// no seeking at the switch → no stutter).
-  AudioPlayer _player = AudioPlayer();
-  AudioPlayer _standby = AudioPlayer();
+  late AudioPlayer _player = _newPlayer();
+  late AudioPlayer _standby = _newPlayer();
+
+  /// Each player gets its own equalizer (used by the DJ-style transitions).
+  final Map<AudioPlayer, AndroidEqualizer> _eqOf = {};
+
+  AudioPlayer _newPlayer() {
+    if (!Platform.isAndroid) return AudioPlayer();
+    final eq = AndroidEqualizer();
+    final p = AudioPlayer(audioPipeline: AudioPipeline(androidAudioEffects: [eq]));
+    _eqOf[p] = eq;
+    return p;
+  }
 
   final List<Song> _queue = [];
   int _currentIndex = -1;
@@ -124,24 +137,55 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     return _repeatMode == TrackRepeatMode.all ? _order.first : null;
   }
 
+  // ─── Transitions ────────────────────────────────────────────
+
+  /// How songs blend into each other (Settings → Playback → Transition).
+  TransitionStyle transitionStyle = TransitionStyle.crossfade;
+
+  /// Style chosen for the upcoming transition ("surprise" resolves here).
+  TransitionStyle _activeStyle = TransitionStyle.crossfade;
+  AudioPlayer? _fxPlayer;
+
+  double _transitionSeconds(TransitionStyle s) => switch (s) {
+        TransitionStyle.crossfade => crossfadeSeconds.toDouble(),
+        TransitionStyle.djMix => max(crossfadeSeconds, 8).toDouble(),
+        TransitionStyle.riser => 4.5,
+        TransitionStyle.tapeStop => 1.8,
+        TransitionStyle.chop => 2.0,
+        TransitionStyle.surprise => 4.0,
+      };
+
+  TransitionStyle _resolveStyle() {
+    if (transitionStyle != TransitionStyle.surprise) return transitionStyle;
+    const pool = [
+      TransitionStyle.crossfade,
+      TransitionStyle.djMix,
+      TransitionStyle.riser,
+      TransitionStyle.tapeStop,
+      TransitionStyle.chop,
+    ];
+    return pool[_random.nextInt(pool.length)];
+  }
+
+  bool get _transitionsOn => transitionStyle != TransitionStyle.crossfade || crossfadeSeconds > 0;
+
   void _checkCrossfade(Duration pos) {
-    if (crossfadeSeconds <= 0 || _crossfading || !_player.playing) return;
+    if (!_transitionsOn || _crossfading || !_player.playing) return;
     if (_repeatMode == TrackRepeatMode.one) return;
     final dur = _player.duration;
-    if (dur == null || dur.inSeconds < crossfadeSeconds * 2 + 10) return;
+    if (dur == null || dur.inSeconds < 30) return;
     final remaining = dur - pos;
 
-    // ~10s ahead: quietly load the next song into the standby player.
-    if (remaining <= Duration(seconds: crossfadeSeconds + 10) &&
-        _preloadedIndex == null &&
-        !_preloading) {
+    // ~10s ahead: quietly load the next song and pick this transition's style.
+    if (remaining <= const Duration(seconds: 22) && _preloadedIndex == null && !_preloading) {
+      _activeStyle = _resolveStyle();
+      if (_activeStyle == TransitionStyle.crossfade && crossfadeSeconds <= 0) return;
       _preloadNext();
     }
 
-    if (remaining <= Duration(seconds: crossfadeSeconds) &&
-        remaining > const Duration(milliseconds: 300) &&
-        _preloadedIndex != null) {
-      _startCrossfade(remaining);
+    final len = Duration(milliseconds: (_transitionSeconds(_activeStyle) * 1000).round());
+    if (remaining <= len && remaining > const Duration(milliseconds: 400) && _preloadedIndex != null) {
+      _startTransition(remaining);
     }
   }
 
@@ -159,7 +203,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
         _preloadedId = _queue[next].id;
       }
     } catch (_) {
-      // Unplayable next file: no crossfade, the normal path will skip it.
+      // Unplayable next file: no transition, the normal path will skip it.
     }
     _preloading = false;
   }
@@ -170,23 +214,33 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     if (!_crossfading) _standby.stop();
   }
 
-  /// Starts the preloaded next song instantly and fades between the two.
-  void _startCrossfade(Duration remaining) {
+  void _startTransition(Duration remaining) {
     final next = _peekNext();
-    if (next == null ||
-        next != _preloadedIndex ||
-        _queue[next].id != _preloadedId) {
+    if (next == null || next != _preloadedIndex || _queue[next].id != _preloadedId) {
       _clearPreload(); // queue changed since preloading
       return;
     }
     _crossfading = true;
+    switch (_activeStyle) {
+      case TransitionStyle.crossfade:
+      case TransitionStyle.surprise:
+        _overlap(remaining, bassSwap: false);
+      case TransitionStyle.djMix:
+        _overlap(remaining, bassSwap: true);
+      case TransitionStyle.riser:
+      case TransitionStyle.tapeStop:
+      case TransitionStyle.chop:
+        _effectThenDrop(remaining, _activeStyle);
+    }
+  }
+
+  /// Starts the preloaded song and makes it the active player.
+  (AudioPlayer outgoing, AudioPlayer incoming) _swapToNext({required double startVolume}) {
     final outgoing = _player;
     final incoming = _standby;
-
-    incoming.setVolume(0);
+    final next = _preloadedIndex!;
+    incoming.setVolume(startVolume);
     incoming.play(); // already loaded → starts immediately
-
-    // Swap roles; UI/notification streams follow the new player.
     _player = incoming;
     _standby = outgoing;
     _currentIndex = _nextIndex(wrap: _repeatMode == TrackRepeatMode.all) ?? next;
@@ -198,32 +252,152 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     _bind(incoming);
     mediaItem.add(_songToMediaItem(_queue[_currentIndex]));
     _refreshState();
+    return (outgoing, incoming);
+  }
 
+  /// Both songs overlap. With [bassSwap] (DJ mix): the new song comes in
+  /// without bass, and halfway the basslines swap — no muddy double bass.
+  void _overlap(Duration remaining, {required bool bassSwap}) {
+    final (outgoing, incoming) = _swapToNext(startVolume: 0);
+    if (bassSwap) unawaited(_setLows(incoming, -15));
+    var swapped = false;
     final totalMs = remaining.inMilliseconds.clamp(500, 15000);
     final start = DateTime.now();
     _fadeTimer?.cancel();
     _fadeTimer = Timer.periodic(const Duration(milliseconds: 40), (t) {
       final p = (DateTime.now().difference(start).inMilliseconds / totalMs).clamp(0.0, 1.0);
-      incoming.setVolume(p);
-      outgoing.setVolume(1 - p);
+      if (bassSwap) {
+        incoming.setVolume(min(1.0, p * 2));
+        outgoing.setVolume(p < 0.5 ? 1.0 : 1 - (p - 0.5) * 2);
+        if (!swapped && p >= 0.5) {
+          swapped = true;
+          unawaited(_setLows(outgoing, -15));
+          unawaited(_setLows(incoming, 0));
+        }
+      } else {
+        incoming.setVolume(p);
+        outgoing.setVolume(1 - p);
+      }
       if (p >= 1) {
         t.cancel();
         _fadeTimer = null;
-        outgoing.stop();
+        _finishOutgoing(outgoing);
+        unawaited(_resetEq(incoming));
         _crossfading = false;
       }
     });
   }
 
-  /// Stops any crossfade/preload (user skipped / paused / changed queue).
+  /// Riser / tape stop / chop on the END of the current song, then the next
+  /// song drops in at full volume.
+  Future<void> _effectThenDrop(Duration remaining, TransitionStyle style) async {
+    final outgoing = _player;
+    final totalMs = max(300, remaining.inMilliseconds - 260); // finish just before the song ends
+    if (style == TransitionStyle.riser) unawaited(_playFx(await TransitionFx.riser(), 0.55));
+    if (!_crossfading) return; // cancelled meanwhile
+    var lowsCut = 0;
+    final start = DateTime.now();
+    _fadeTimer?.cancel();
+    _fadeTimer = Timer.periodic(const Duration(milliseconds: 25), (t) async {
+      final elapsed = DateTime.now().difference(start).inMilliseconds;
+      final f = (elapsed / totalMs).clamp(0.0, 1.0);
+      switch (style) {
+        case TransitionStyle.riser:
+          // The song thins out (bass filtered away) while the riser builds.
+          outgoing.setVolume(1 - 0.4 * f);
+          if (lowsCut == 0 && f > 0.35) {
+            lowsCut = 1;
+            unawaited(_setLows(outgoing, -8));
+          } else if (lowsCut == 1 && f > 0.7) {
+            lowsCut = 2;
+            unawaited(_setLows(outgoing, -15));
+          }
+        case TransitionStyle.tapeStop:
+          // Turntable losing power: slows down and drops in pitch.
+          final s = max(0.25, 1 - 0.75 * pow(f, 1.4).toDouble());
+          outgoing.setSpeed(s);
+          if (Platform.isAndroid) outgoing.setPitch(s);
+          outgoing.setVolume(1 - pow(f, 2).toDouble());
+        case TransitionStyle.chop:
+          // Rhythmic stutter (1/8 notes at ~120 BPM) that gets tighter.
+          const step = 125;
+          final within = elapsed % step;
+          final on = f < 0.2 || within < step * (1 - 0.75 * f);
+          outgoing.setVolume(on ? 1 : 0);
+        default:
+          break;
+      }
+      if (f >= 1) {
+        t.cancel();
+        _fadeTimer = null;
+        if (!_crossfading) return;
+        final (old, _) = _swapToNext(startVolume: 1);
+        _finishOutgoing(old);
+        if (style != TransitionStyle.tapeStop) unawaited(_playFx(await TransitionFx.impact(), 0.7));
+        _crossfading = false;
+      }
+    });
+  }
+
+  void _finishOutgoing(AudioPlayer p) {
+    p.stop();
+    p.setVolume(1);
+    p.setSpeed(1);
+    if (Platform.isAndroid) p.setPitch(1);
+    unawaited(_resetEq(p));
+  }
+
+  Future<void> _playFx(String path, double volume) async {
+    try {
+      final fx = _fxPlayer ??= AudioPlayer(handleAudioSessionActivation: false);
+      await fx.setFilePath(path);
+      await fx.setVolume(volume);
+      unawaited(fx.play());
+    } catch (_) {}
+  }
+
+  /// Bass bands (below ~300 Hz) of a player's equalizer, in dB (0 = normal).
+  Future<void> _setLows(AudioPlayer p, double db) async {
+    final eq = _eqOf[p];
+    if (eq == null) return;
+    try {
+      final params = await eq.parameters;
+      await eq.setEnabled(true);
+      for (final band in params.bands) {
+        if (band.centerFrequency < 300) {
+          await band.setGain(db.clamp(params.minDecibels, params.maxDecibels));
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _resetEq(AudioPlayer p) async {
+    final eq = _eqOf[p];
+    if (eq == null) return;
+    try {
+      final params = await eq.parameters;
+      for (final band in params.bands) {
+        await band.setGain(0);
+      }
+      await eq.setEnabled(false);
+    } catch (_) {}
+  }
+
+  /// Stops any transition/preload (user skipped / paused / changed queue).
   void _cancelCrossfade() {
     _fadeTimer?.cancel();
     _fadeTimer = null;
     _crossfading = false;
+    _fxPlayer?.stop();
     _standby.stop();
     _preloadedIndex = null;
     _preloadedId = null;
-    _player.setVolume(1);
+    for (final p in [_player, _standby]) {
+      p.setVolume(1);
+      p.setSpeed(1);
+      if (Platform.isAndroid) p.setPitch(1);
+      unawaited(_resetEq(p));
+    }
   }
 
   /// Re-broadcasts the playback state (e.g. after shuffle/repeat changes).
@@ -301,6 +475,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
         'filePath': song.filePath,
         'albumArtPath': song.albumArtPath,
         'artist': song.artist,
+        'version': song.version,
       },
     );
   }
@@ -634,3 +809,17 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
 /// Represents the repeat mode.
 enum TrackRepeatMode { off, all, one }
+
+/// Song-to-song transition styles.
+enum TransitionStyle {
+  crossfade('Smooth crossfade', 'Classic fade from one song into the next'),
+  djMix('DJ mix', 'Songs overlap and the basslines swap halfway, like a DJ'),
+  riser('Riser + drop', 'A rising sweep builds tension, then the next song drops'),
+  tapeStop('Tape stop', 'The song slows down like a turntable losing power'),
+  chop('Chop', 'The end stutters in rhythm, then the next song cuts in'),
+  surprise('Surprise me', 'A different style every time');
+
+  const TransitionStyle(this.label, this.description);
+  final String label;
+  final String description;
+}

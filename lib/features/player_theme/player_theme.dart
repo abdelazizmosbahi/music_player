@@ -156,8 +156,9 @@ class _BlurredCover extends ConsumerWidget {
       fit: StackFit.expand,
       children: [
         ImageFiltered(
-          imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40, tileMode: TileMode.clamp),
-          child: Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true),
+          imageFilter: ImageFilter.blur(sigmaX: 10, sigmaY: 10, tileMode: TileMode.clamp),
+          child: Image.memory(bytes,
+              fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: 48, filterQuality: FilterQuality.medium),
         ),
         // Darken so white text stays readable on any cover.
         Container(color: Colors.black.withValues(alpha: 0.55)),

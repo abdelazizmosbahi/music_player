@@ -29,6 +29,9 @@ class LyricsSettings {
   /// Lyrics screen shows animated lyrics (moving lines + emojis) instead of the list.
   final bool animatedLyrics;
 
+  /// Seconds jumped by the -/+ buttons on the lyrics screen.
+  final int seekSeconds;
+
   const LyricsSettings({
     this.autoFetch = true,
     this.autoSaveToFile = true,
@@ -39,6 +42,7 @@ class LyricsSettings {
     this.floatingBubble = true,
     this.dataSaver = true,
     this.animatedLyrics = false,
+    this.seekSeconds = 10,
   });
 
   LyricsSettings copyWith({
@@ -51,6 +55,7 @@ class LyricsSettings {
     bool? floatingBubble,
     bool? dataSaver,
     bool? animatedLyrics,
+    int? seekSeconds,
   }) =>
       LyricsSettings(
         autoFetch: autoFetch ?? this.autoFetch,
@@ -62,6 +67,7 @@ class LyricsSettings {
         floatingBubble: floatingBubble ?? this.floatingBubble,
         dataSaver: dataSaver ?? this.dataSaver,
         animatedLyrics: animatedLyrics ?? this.animatedLyrics,
+        seekSeconds: seekSeconds ?? this.seekSeconds,
       );
 }
 
@@ -84,6 +90,7 @@ class LyricsSettingsNotifier extends StateNotifier<LyricsSettings> {
   static const _kBubble = 'floating_bubble';
   static const _kDataSaver = 'data_saver';
   static const _kAnimated = 'animated_lyrics';
+  static const _kSeek = 'lyrics_seek_seconds';
 
   Future<void> _load() async {
     try {
@@ -98,6 +105,7 @@ class LyricsSettingsNotifier extends StateNotifier<LyricsSettings> {
         floatingBubble: p.getBool(_kBubble) ?? true,
         dataSaver: p.getBool(_kDataSaver) ?? true,
         animatedLyrics: p.getBool(_kAnimated) ?? false,
+        seekSeconds: p.getInt(_kSeek) ?? 10,
       );
     } catch (_) {}
   }
@@ -114,6 +122,7 @@ class LyricsSettingsNotifier extends StateNotifier<LyricsSettings> {
     await p.setBool(_kBubble, s.floatingBubble);
     await p.setBool(_kDataSaver, s.dataSaver);
     await p.setBool(_kAnimated, s.animatedLyrics);
+    await p.setInt(_kSeek, s.seekSeconds);
   }
 }
 
