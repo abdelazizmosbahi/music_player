@@ -30,11 +30,24 @@ android {
         versionName = flutter.versionName
     }
 
+    // On GitHub Actions the key comes from the LOCALWAVE_KEYSTORE secret (decoded
+    // to a file by the workflow). It is the same key as this PC's, so APKs built
+    // there install as UPDATES over the app on the phone (no data loss).
+    val ciKeystore = System.getenv("LOCALWAVE_KEYSTORE_FILE")
+    signingConfigs {
+        if (ciKeystore != null && file(ciKeystore).exists()) {
+            create("ci") {
+                storeFile = file(ciKeystore)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("ci") ?: signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

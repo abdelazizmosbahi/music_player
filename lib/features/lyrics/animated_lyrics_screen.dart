@@ -1,6 +1,5 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../data/models/lyrics_data.dart';
@@ -57,18 +56,52 @@ _Motion _motionFor(String line, int index) {
 }
 
 class _Particle {
-  final String emoji;
+  final TextPainter glyph; // laid out once, only painted per frame
   final double startMs;
   final double x;
   final double drift;
   final double spin;
-  final double size;
   final bool rises;
-  const _Particle(this.emoji, this.startMs, this.x, this.drift, this.spin, this.size, this.rises);
+  const _Particle(this.glyph, this.startMs, this.x, this.drift, this.spin, this.rises);
+}
+
+/// Floating emojis drawn straight onto a canvas: no widgets rebuilt per frame.
+class _ParticlePainter extends CustomPainter {
+  final List<_Particle> particles;
+  final Stopwatch clock;
+  static const life = 2800.0;
+  _ParticlePainter(this.particles, this.clock, Listenable repaint) : super(repaint: repaint);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final now = clock.elapsedMilliseconds.toDouble();
+    particles.removeWhere((p) => now - p.startMs > life);
+    for (final p in particles) {
+      final k = (now - p.startMs) / life;
+      if (k <= 0) continue;
+      final y = p.rises ? size.height * (0.9 - k * 0.9) : size.height * (-0.05 + k * 0.95);
+      final x = size.width * (p.x + p.drift * k);
+      // Grow in quickly, shrink away at the end (cheaper than per-glyph opacity).
+      final s = k < 0.15 ? k / 0.15 : (k > 0.8 ? (1 - k) / 0.2 : 1.0);
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.rotate(p.spin * k);
+      canvas.scale(s);
+      p.glyph.paint(canvas, Offset(-p.glyph.width / 2, -p.glyph.height / 2));
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ParticlePainter old) => false;
 }
 
 /// The animated lyrics "stage" (no background) — used full screen and inside
 /// the lyrics screen when "Animated lyrics" is on in Settings.
+///
+/// Performance: the widget tree only rebuilds when the LINE changes. Idle
+/// motion (float / shake / heartbeat) is a transform on an already-built line,
+/// and emojis are painted directly by [_ParticlePainter].
 class AnimatedLyricsStage extends ConsumerStatefulWidget {
   final LyricsData data;
   const AnimatedLyricsStage({super.key, required this.data});
@@ -78,48 +111,93 @@ class AnimatedLyricsStage extends ConsumerStatefulWidget {
 }
 
 class _AnimatedLyricsStageState extends ConsumerState<AnimatedLyricsStage> with SingleTickerProviderStateMixin {
-  static const _life = 2800.0;
-  late final Ticker _ticker;
-  double _now = 0;
+  /// Drives idle motion + particle repaints (never calls setState).
+  late final AnimationController _frame =
+      AnimationController(vsync: this, duration: const Duration(seconds: 1))..repeat();
+  final _clock = Stopwatch()..start();
   final _particles = <_Particle>[];
+  final _glyphs = <String, TextPainter>{};
   final _rnd = Random();
-  int _lineIdx = -2;
+  int _idx = -2;
+  double _bass = 0;
+  ProviderSubscription<AsyncValue<Duration>>? _posSub;
+  ProviderSubscription<AsyncValue<List<double>>>? _vizSub;
 
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker((e) {
-      _now = e.inMilliseconds.toDouble();
-      _particles.removeWhere((p) => _now - p.startMs > _life);
-      if (mounted) setState(() {});
-    })
-      ..start();
+    _posSub = ref.listenManual<AsyncValue<Duration>>(playerPositionProvider, (_, next) {
+      final pos = next.valueOrNull;
+      if (pos != null) _onPosition(pos);
+    }, fireImmediately: true);
+    _vizSub = ref.listenManual<AsyncValue<List<double>>>(visualizerProvider, (_, next) {
+      final l = next.valueOrNull;
+      if (l != null && l.length >= 5) _bass = l.take(5).reduce((a, b) => a + b) / 5; // no rebuild
+    });
   }
 
   @override
   void dispose() {
-    _ticker.dispose();
+    _posSub?.close();
+    _vizSub?.close();
+    _frame.dispose();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant AnimatedLyricsStage old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.data, widget.data)) {
+      _idx = -2;
+      _onPosition(ref.read(audioServiceProvider).position);
+    }
+  }
+
+  void _onPosition(Duration pos) {
+    final lines = widget.data.lines;
+    if (!widget.data.synced || lines.isEmpty) return;
+    var idx = -1;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].timestamp <= pos) {
+        idx = i;
+      } else {
+        break;
+      }
+    }
+    if (idx == _idx) return;
+    _idx = idx;
+    if (idx >= 0) _spawnFor(lines[idx].text);
+    if (mounted) setState(() {}); // the only rebuild: once per line
+  }
+
+  TextPainter _glyph(String emoji, double size) {
+    final key = '$emoji@${size.round()}';
+    return _glyphs[key] ??= (TextPainter(
+      text: TextSpan(text: emoji, style: TextStyle(fontSize: size.roundToDouble())),
+      textDirection: TextDirection.ltr,
+    )..layout());
   }
 
   void _spawnFor(String line) {
     final seen = <String>{};
+    final now = _clock.elapsedMilliseconds.toDouble();
     for (final w in _wordsOf(line)) {
       final e = _emojiFor[w] ?? (w.endsWith('s') ? _emojiFor[w.substring(0, w.length - 1)] : null);
       if (e == null || !seen.add(e.$1) || seen.length > 3) continue;
-      final n = 5 + _rnd.nextInt(4);
+      final n = 4 + _rnd.nextInt(3);
       for (var i = 0; i < n; i++) {
         _particles.add(_Particle(
-          e.$1,
-          _now + i * 90 + seen.length * 150,
+          _glyph(e.$1, [30.0, 38.0, 46.0][_rnd.nextInt(3)]),
+          now + i * 90 + seen.length * 150,
           0.08 + _rnd.nextDouble() * 0.84,
           (_rnd.nextDouble() - 0.5) * 0.35,
           (_rnd.nextDouble() - 0.5) * 5,
-          28 + _rnd.nextDouble() * 28,
           e.$2,
         ));
       }
     }
+    // Keep it light even on very emoji-heavy lines.
+    if (_particles.length > 24) _particles.removeRange(0, _particles.length - 24);
   }
 
   String? _mainEmoji(String line) {
@@ -139,53 +217,32 @@ class _AnimatedLyricsStageState extends ConsumerState<AnimatedLyricsStage> with 
             textAlign: TextAlign.center, style: AppTextStyles.bodyLarge.copyWith(color: Colors.white70)),
       );
     }
-    final pos = ref.read(audioServiceProvider).position;
-    final levels = ref.watch(visualizerProvider).valueOrNull ?? const <double>[];
-    final bass = levels.isEmpty ? 0.0 : levels.take(5).reduce((a, b) => a + b) / 5;
-
-    var idx = -1;
-    for (var i = 0; i < data.lines.length; i++) {
-      if (data.lines[i].timestamp <= pos) {
-        idx = i;
-      } else {
-        break;
-      }
-    }
-    if (idx != _lineIdx) {
-      _lineIdx = idx;
-      if (idx >= 0) _spawnFor(data.lines[idx].text);
-    }
-    final text = idx >= 0 ? data.lines[idx].text : '';
+    final idx = _idx;
+    final text = idx >= 0 && idx < data.lines.length ? data.lines[idx].text : '';
     final motion = _motionFor(text, max(idx, 0));
     final next = idx + 1 < data.lines.length ? data.lines[idx + 1].text : null;
     final emoji = _mainEmoji(text);
-    final size = MediaQuery.of(context).size;
-    final t = _now / 1000;
 
-    // Continuous motion while the line is on screen.
-    var dx = 0.0, dy = sin(t * 1.6) * 6, scale = 1.0 + bass * 0.05;
-    if (motion == _Motion.shake) dx = sin(t * 38) * (2 + bass * 6);
-    if (motion == _Motion.heartbeat) scale *= 1 + 0.06 * pow(max(0.0, sin(t * 2 * pi * 1.2)), 8);
+    // Built once per line; the idle motion below only transforms it.
+    final lineText = DefaultTextStyle(
+      textAlign: TextAlign.center,
+      style: TextStyle(
+        fontSize: 38,
+        height: 1.15,
+        fontWeight: FontWeight.w900,
+        color: Colors.white,
+        shadows: [Shadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 8, offset: const Offset(0, 3))],
+      ),
+      child: LyricText(text.isEmpty ? '♪' : text, align: TextAlign.center, maxLines: 5),
+    );
 
     return Stack(
       children: [
-        for (final p in _particles)
-          Builder(builder: (_) {
-            final k = ((_now - p.startMs) / _life).clamp(0.0, 1.0);
-            if (k <= 0) return const SizedBox.shrink();
-            final y = p.rises ? size.height * (0.85 - k * 0.85) : size.height * (-0.05 + k * 0.9);
-            return Positioned(
-              left: size.width * (p.x + p.drift * k) - p.size / 2,
-              top: y,
-              child: Opacity(
-                opacity: (k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85).clamp(0.0, 1.0),
-                child: Transform.rotate(
-                  angle: p.spin * k,
-                  child: Text(p.emoji, style: TextStyle(fontSize: p.size)),
-                ),
-              ),
-            );
-          }),
+        Positioned.fill(
+          child: RepaintBoundary(
+            child: CustomPaint(painter: _ParticlePainter(_particles, _clock, _frame)),
+          ),
+        ),
         Center(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -201,48 +258,47 @@ class _AnimatedLyricsStageState extends ConsumerState<AnimatedLyricsStage> with 
                           tween: Tween(begin: 0, end: 1),
                           duration: const Duration(milliseconds: 700),
                           curve: Curves.elasticOut,
-                          builder: (_, v, __) => Transform.rotate(
+                          builder: (_, v, child) => Transform.rotate(
                             angle: (1 - v) * -0.8,
-                            child: Transform.scale(
-                              scale: v,
-                              child: Text(emoji, style: const TextStyle(fontSize: 48)),
-                            ),
+                            child: Transform.scale(scale: v, child: child),
                           ),
+                          child: Text(emoji, style: const TextStyle(fontSize: 48)),
                         ),
                 ),
                 const SizedBox(height: 12),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 650),
-                  switchInCurve: motion == _Motion.dropDown ? Curves.bounceOut : Curves.easeOutBack,
-                  switchOutCurve: Curves.easeIn,
-                  transitionBuilder: (child, anim) {
-                    final incoming = child.key == ValueKey('line_$idx');
-                    final m = (child.key is ValueKey<String>) ? _motionFor(_textForKey(child.key!), _idxForKey(child.key!)) : motion;
-                    return _transition(m, anim, incoming, child);
-                  },
-                  layoutBuilder: (current, previous) => Stack(
-                    alignment: Alignment.center,
-                    children: [...previous, if (current != null) current],
-                  ),
-                  child: Transform.translate(
-                    key: ValueKey('line_$idx'),
-                    offset: Offset(dx, dy),
-                    child: Transform.scale(
-                      scale: scale,
-                      child: DefaultTextStyle(
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 38,
-                          height: 1.15,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                          shadows: [
-                            Shadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 12, offset: const Offset(0, 4)),
-                            Shadow(color: Colors.white.withValues(alpha: 0.15 + bass * 0.35), blurRadius: 24),
-                          ],
-                        ),
-                        child: LyricText(text.isEmpty ? '♪' : text, align: TextAlign.center, maxLines: 5),
-                      ),
+                RepaintBoundary(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 600),
+                    switchInCurve: motion == _Motion.dropDown ? Curves.bounceOut : Curves.easeOutBack,
+                    switchOutCurve: Curves.easeIn,
+                    transitionBuilder: (child, anim) {
+                      final key = child.key;
+                      final childIdx = key is ValueKey<String> ? _idxForKey(key) : idx;
+                      final m = _motionFor(_textAt(childIdx), max(childIdx, 0));
+                      return _transition(m, anim, childIdx == idx, child);
+                    },
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: Alignment.center,
+                      children: [...previous, if (current != null) current],
+                    ),
+                    child: AnimatedBuilder(
+                      key: ValueKey('line_$idx'),
+                      animation: _frame,
+                      child: lineText,
+                      builder: (_, child) {
+                        final t = _clock.elapsedMilliseconds / 1000;
+                        var dx = 0.0, scale = 1.0 + _bass * 0.04;
+                        final dy = sin(t * 1.6) * 6;
+                        if (motion == _Motion.shake) dx = sin(t * 38) * (2 + _bass * 5);
+                        if (motion == _Motion.heartbeat) {
+                          scale *= 1 + 0.06 * pow(max(0.0, sin(t * 2 * pi * 1.2)), 8);
+                        }
+                        return Transform(
+                          alignment: Alignment.center,
+                          transform: Matrix4.translationValues(dx, dy, 0)..scale(scale, scale),
+                          child: child,
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -263,16 +319,12 @@ class _AnimatedLyricsStageState extends ConsumerState<AnimatedLyricsStage> with 
     );
   }
 
-  String _textForKey(Key key) {
-    final i = _idxForKey(key);
+  String _textAt(int i) {
     final lines = widget.data.lines;
     return i >= 0 && i < lines.length ? lines[i].text : '';
   }
 
-  int _idxForKey(Key key) {
-    final v = (key as ValueKey<String>).value;
-    return int.tryParse(v.replaceFirst('line_', '')) ?? 0;
-  }
+  int _idxForKey(ValueKey<String> key) => int.tryParse(key.value.replaceFirst('line_', '')) ?? 0;
 
   /// Entering lines come in according to their motion; leaving lines exit the
   /// matching way (e.g. "go away" leaves to the left, "fall" drops down).

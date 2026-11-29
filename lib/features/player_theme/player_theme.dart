@@ -134,11 +134,12 @@ class PlayerBackground extends ConsumerWidget {
           ? Stack(
               fit: StackFit.expand,
               children: [
-                _BlurredCover(song: song!),
-                child,
+                // Own layer: the expensive blur is painted once, not every animation frame.
+                RepaintBoundary(child: _BlurredCover(song: song!)),
+                RepaintBoundary(child: child),
               ],
             )
-          : child,
+          : RepaintBoundary(child: child),
     );
   }
 }

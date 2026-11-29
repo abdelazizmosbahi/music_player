@@ -369,8 +369,12 @@ e27686b feat: LocalWave - offline music player with Spotify-style dark UI
 
 iOS apps can only be compiled on macOS, so the `.ipa` is built by GitHub Actions on a hosted Mac:
 
-1. On GitHub: **Actions → Build iOS (unsigned IPA) → Run workflow** (it also runs on every push to `main`).
+1. On GitHub: **Actions → Build LocalWave → Run workflow** (it also runs on every push to `main`).
+   The same run also produces the Android release APK (**LocalWave-Android**).
 2. When it finishes (~15–25 min), download **LocalWave-iOS** from the run's *Artifacts* and unzip it.
+
+The Android APK is signed with the key stored in the `LOCALWAVE_KEYSTORE` repository secret, so it installs
+as an update over the app already on the phone.
 3. On Windows, install it with **Sideloadly**: plug in the iPhone, drop in `LocalWave-unsigned.ipa`, sign in with your Apple ID.
    With a free Apple ID the app works for 7 days, then reinstall it the same way.
 
