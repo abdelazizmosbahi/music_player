@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:rxdart/rxdart.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../data/models/song.dart';
 import 'transition_fx.dart';
 
@@ -700,6 +701,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     _rebuildOrder();
     _shuffleController.add(_shuffleEnabled);
     _refreshState();
+    unawaited(_saveModes());
   }
 
   @override
@@ -726,6 +728,32 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     // The player only ever holds one song, so only "repeat one" uses its loop
     // mode; "repeat all" is handled by wrapping around the queue.
     await _player.setLoopMode(_repeatMode == TrackRepeatMode.one ? LoopMode.one : LoopMode.off);
+    _repeatController.add(_repeatMode);
+    _refreshState();
+    unawaited(_saveModes());
+  }
+
+  // ─── Remember shuffle / repeat across app restarts ─────────
+  static const _kShuffle = 'playback_shuffle';
+  static const _kRepeat = 'playback_repeat';
+
+  Future<void> _saveModes() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kShuffle, _shuffleEnabled);
+    await p.setString(_kRepeat, _repeatMode.name);
+  }
+
+  /// Restores the last shuffle/repeat choice (called once at startup).
+  Future<void> restoreModes() async {
+    final p = await SharedPreferences.getInstance();
+    _shuffleEnabled = p.getBool(_kShuffle) ?? false;
+    _repeatMode = TrackRepeatMode.values.firstWhere(
+      (m) => m.name == p.getString(_kRepeat),
+      orElse: () => TrackRepeatMode.off,
+    );
+    await _player.setLoopMode(_repeatMode == TrackRepeatMode.one ? LoopMode.one : LoopMode.off);
+    _rebuildOrder();
+    _shuffleController.add(_shuffleEnabled);
     _repeatController.add(_repeatMode);
     _refreshState();
   }

@@ -4,6 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../providers/media_provider.dart';
 import '../artist_detail_screen.dart';
+import '../../../data/models/song.dart';
 import '../../../shared_widgets/artist_avatar.dart';
 
 class ArtistsTab extends ConsumerWidget {
@@ -12,10 +13,12 @@ class ArtistsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final artistsAsync = ref.watch(allArtistsProvider);
+    final filter = ref.watch(artistFilterProvider);
+    final library = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
 
     return artistsAsync.when(
-      data: (artists) {
-        if (artists.isEmpty) {
+      data: (allArtists) {
+        if (allArtists.isEmpty) {
           return Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -28,17 +31,52 @@ class ArtistsTab extends ConsumerWidget {
           );
         }
 
+        final counts = artistFilterCounts(library);
+        int countOf(String name, ArtistSongFilter f) => counts[name.toLowerCase()]?[f] ?? 0;
+        // Only artists that have songs of the chosen kind.
+        final artists = filter == ArtistSongFilter.all || library.isEmpty
+            ? allArtists
+            : allArtists.where((a) => countOf(a.name, filter) > 0).toList();
+        final totals = {
+          for (final f in ArtistSongFilter.values)
+            f: f == ArtistSongFilter.all
+                ? allArtists.length
+                : allArtists.where((a) => countOf(a.name, f) > 0).length,
+        };
+
         return ListView.builder(
           padding: const EdgeInsets.only(bottom: 140),
-          itemCount: artists.length,
-          itemBuilder: (context, index) {
-            final artist = artists[index];
+          itemCount: artists.length + 1,
+          itemBuilder: (context, i) {
+            if (i == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ArtistFilterChips(counts: totals, padding: const EdgeInsets.fromLTRB(16, 8, 8, 4)),
+                  if (artists.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text('No artists match this filter',
+                          textAlign: TextAlign.center, style: AppTextStyles.bodyMediumSecondary),
+                    ),
+                ],
+              );
+            }
+            final artist = artists[i - 1];
+            final n = library.isEmpty ? artist.songCount : countOf(artist.name, filter);
+            final label = switch (filter) {
+              ArtistSongFilter.all => '$n songs',
+              ArtistSongFilter.solo => '$n solo songs',
+              ArtistSongFilter.withFeatures => '$n songs with features',
+              ArtistSongFilter.featuredOn => 'Featured on $n songs',
+            };
             return ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
               leading: ArtistAvatar(name: artist.name, size: 56),
               title: Text(artist.name, style: AppTextStyles.bodyLarge,
                 maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text('${artist.songCount} songs · ${artist.albums.length} albums',
+              subtitle: Text(
+                filter == ArtistSongFilter.all ? '$label · ${artist.albums.length} albums' : label,
                 style: AppTextStyles.bodySmallSecondary),
               onTap: () {
                 Navigator.of(context).push(

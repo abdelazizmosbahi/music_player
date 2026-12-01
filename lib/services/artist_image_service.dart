@@ -13,6 +13,7 @@ class ArtistImageService {
 
   final Map<String, String?> _memory = {};
   final Map<String, Future<String?>> _inflight = {};
+  final Map<String, DateTime> _failedAt = {};
 
   static String _key(String name) => 'artist_img_${name.toLowerCase()}';
 
@@ -24,9 +25,19 @@ class ArtistImageService {
       return Future.value(null);
     }
     if (_memory.containsKey(name)) return Future.value(_memory[name]);
+    // After a network failure, wait a bit before trying this artist again.
+    final failedAt = _failedAt[name];
+    if (failedAt != null && DateTime.now().difference(failedAt) < const Duration(seconds: 30)) {
+      return Future.value(null);
+    }
     return _inflight[name] ??= _lookup(name).then((url) {
       _memory[name] = url;
+      _failedAt.remove(name);
       return url;
+    }, onError: (Object e) {
+      // Network error: NOT remembered, so the photo is fetched once online.
+      _failedAt[name] = DateTime.now();
+      return null;
     }).whenComplete(() {
       _inflight.remove(name); // block body: an arrow would deadlock whenComplete
     });
@@ -41,7 +52,7 @@ class ArtistImageService {
     try {
       final req = await client.getUrl(Uri.https('api.deezer.com', '/search/artist', {'q': name, 'limit': '5'}));
       final res = await req.close().timeout(const Duration(seconds: 10));
-      if (res.statusCode != 200) return null; // offline / error: try again later
+      if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}'); // try again later
       final body = jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
       final want = _norm(name);
       String? url;
@@ -58,13 +69,15 @@ class ArtistImageService {
       return url;
     } catch (e) {
       debugPrint('[ArtistImage] $name: $e');
-      return null;
+      rethrow;
     } finally {
       client.close(force: true);
     }
   }
 }
 
-final artistImageProvider = FutureProvider.family<String?, String>((ref, name) {
+// autoDispose: a failed (offline) lookup is retried the next time the artist
+// is shown, instead of staying blank until the app restarts.
+final artistImageProvider = FutureProvider.autoDispose.family<String?, String>((ref, name) {
   return ArtistImageService.instance.imageUrl(name);
 });

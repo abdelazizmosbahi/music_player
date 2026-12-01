@@ -1,5 +1,6 @@
 import 'album.dart';
 import 'song.dart';
+import 'artist_credits.dart';
 
 class Artist {
   final String id;
@@ -52,21 +53,28 @@ class Artist {
 
   /// Groups a list of songs into artists.
   /// Main artist of a credit: "Justin Bieber, Future" / "A feat. B" / "A & B" → "A".
-  static String mainArtist(String credit) {
-    final a = credit.trim();
-    if (a.isEmpty || a == '<unknown>' || a.toLowerCase().startsWith('unknown')) return 'Unknown Artist';
-    return a.split(RegExp(r'\s*(,|;|&| x | feat\.? | ft\.? | featuring )\s*', caseSensitive: false)).first.trim();
-  }
+  static String mainArtist(String credit) => ArtistCredits.parse(credit).main;
 
   /// Groups songs by MAIN artist, so features don't create extra artists.
+  /// Artists who only appear as a feature still get an entry (with the songs
+  /// they're featured on), so you can open their page.
   static List<Artist> fromSongs(List<Song> songs) {
     final map = <String, List<Song>>{};
+    final featuredOnly = <String, List<Song>>{};
     final display = <String, String>{};
     for (final song in songs) {
-      final name = mainArtist(song.artist);
-      final key = name.toLowerCase();
-      display.putIfAbsent(key, () => name);
+      final c = ArtistCredits.of(song);
+      final key = c.main.toLowerCase();
+      display.putIfAbsent(key, () => c.main);
       map.putIfAbsent(key, () => []).add(song);
+      for (final f in c.featured) {
+        final fk = f.toLowerCase();
+        display.putIfAbsent(fk, () => f);
+        featuredOnly.putIfAbsent(fk, () => []).add(song);
+      }
+    }
+    for (final e in featuredOnly.entries) {
+      map.putIfAbsent(e.key, () => e.value);
     }
 
     return map.entries.map((entry) {

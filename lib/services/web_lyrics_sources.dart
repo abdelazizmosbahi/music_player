@@ -7,6 +7,9 @@ import '../data/models/song.dart';
 
 void _log(String m) => debugPrint('[WebLyrics] $m');
 
+/// Last connection error from Genius/Bieberpedia lookups (null after success).
+String? lastWebError;
+
 /// Small shared HTTP helper (GET → body string, or null on any failure).
 Future<String?> _get(Uri uri, {String? userAgent}) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
@@ -20,9 +23,12 @@ Future<String?> _get(Uri uri, {String? userAgent}) async {
       await res.drain<void>();
       return null;
     }
-    return await res.transform(utf8.decoder).join();
+    final body = await res.transform(utf8.decoder).join();
+    lastWebError = null;
+    return body;
   } catch (e) {
     _log('GET ${uri.host}${uri.path} failed: $e');
+    lastWebError = e.toString();
     return null;
   } finally {
     client.close(force: true);

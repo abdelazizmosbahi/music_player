@@ -5,6 +5,7 @@ import '../../data/models/song.dart';
 import '../../providers/media_provider.dart';
 import '../../services/audio_handler.dart';
 import '../../shared_widgets/album_art_display.dart';
+import '../../shared_widgets/artist_credit_text.dart';
 
 /// Slides in during the last 15 seconds of a song, showing what plays next.
 /// Tap it to skip straight to that song.
@@ -78,9 +79,7 @@ class UpNextCard extends ConsumerWidget {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: AppTextStyles.labelLarge.copyWith(color: Colors.white)),
-                                  Text(next.artist,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                  ArtistCreditText(next,
                                       style: AppTextStyles.bodySmall.copyWith(color: Colors.white70)),
                                 ],
                               ),

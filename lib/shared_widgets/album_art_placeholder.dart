@@ -17,6 +17,12 @@ class ArtworkCache {
 
   static bool has(int id) => _cache.containsKey(id);
 
+  /// Drop a song's cached thumbnail (after its cover was changed).
+  static void forget(int id) {
+    _cache.remove(id);
+    _inflight.remove(id);
+  }
+
   static Uint8List? peek(int id) {
     final v = _cache.remove(id);
     if (v != null || _cache.containsKey(id)) return v;

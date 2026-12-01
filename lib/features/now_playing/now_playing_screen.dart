@@ -25,11 +25,14 @@ import '../player_theme/player_theme.dart';
 import '../../services/music_video_service.dart';
 import 'music_video.dart';
 import '../lyrics/lyric_text.dart';
+import '../lyrics/lyrics_background.dart' show refreshCoverArt;
 import 'player_styles.dart';
 import '../../shared_widgets/version_badge.dart';
 import 'song_story_overlay.dart';
 import 'up_next_card.dart';
 import '../sleep_timer/sleep_timer_screen.dart';
+import '../ringtone/ringtone_cutter_screen.dart';
+import '../../data/models/artist_credits.dart';
 
 // ─── Album Art + Lyrics Line (self-contained, no parent rebuild) ───
 
@@ -317,7 +320,25 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   ],
                 ),
                 const SizedBox(height: 4),
-                MarqueeText(song.artist, key: ValueKey('a_${song.id}'), style: AppTextStyles.nowPlayingArtist),
+                Builder(builder: (_) {
+                  final c = ArtistCredits.of(song);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      MarqueeText(c.main, key: ValueKey('a_${song.id}'), style: AppTextStyles.nowPlayingArtist),
+                      if (c.hasFeatures)
+                        MarqueeText(
+                          'feat. ${c.featured.join(', ')}',
+                          key: ValueKey('f_${song.id}'),
+                          style: AppTextStyles.nowPlayingArtist.copyWith(
+                            color: AppColors.accent.withValues(alpha: 0.9),
+                            fontStyle: FontStyle.italic,
+                            fontSize: (AppTextStyles.nowPlayingArtist.fontSize ?? 16) * 0.85,
+                          ),
+                        ),
+                    ],
+                  );
+                }),
               ],
             ),
           ),
@@ -579,6 +600,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   _showEditSongInfo(song);
                 },
               ),
+              ListTile(
+                leading: const Icon(Icons.content_cut_rounded),
+                title: const Text('Make ringtone'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => RingtoneCutterScreen(song: song)));
+                },
+              ),
               const SizedBox(height: 8),
             ],
           ),
@@ -778,9 +808,23 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                   final artDir = Directory('${appDir.path}/cover_art');
                                   if (!await artDir.exists()) await artDir.create(recursive: true);
                                   final ext = pickedArtPath!.split('.').last;
-                                  final dest = File('${artDir.path}/song_${song.id}.$ext');
+                                  // New name each time: an overwritten file with the same
+                                  // path keeps showing the old picture from the caches.
+                                  final dest = File(
+                                      '${artDir.path}/song_${song.id}_${DateTime.now().millisecondsSinceEpoch}.$ext');
                                   await File(pickedArtPath!).copy(dest.path);
                                   savedArtPath = dest.path;
+                                  // Remove this song's previous custom covers.
+                                  await for (final f in artDir.list()) {
+                                    final n = f.uri.pathSegments.last;
+                                    if (f is File &&
+                                        f.path != dest.path &&
+                                        (n.startsWith('song_${song.id}_') || n.startsWith('song_${song.id}.'))) {
+                                      try {
+                                        await f.delete();
+                                      } catch (_) {}
+                                    }
+                                  }
                                 }
 
                                 // Update song model
@@ -803,6 +847,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                 final repo = ref.read(mediaRepositoryProvider);
                                 await repo.saveEditedInfo(updated);
                                 ref.read(audioServiceProvider).updateCurrentSongInfo(updated);
+                                if (savedArtPath != null) {
+                                  refreshCoverArt(ref, updated, oldArtPath: song.albumArtPath);
+                                }
                                 refreshAllData(ref);
 
                                 // 2. The file's own tags, so the edit survives

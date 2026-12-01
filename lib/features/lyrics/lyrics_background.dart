@@ -1,9 +1,26 @@
+import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/song.dart';
 import '../../services/dynamic_color_service.dart';
 import '../player_theme/player_theme.dart';
+import 'cover_color.dart';
+import '../../shared_widgets/album_art_placeholder.dart' show ArtworkCache;
+
+/// Call after a song's cover changes: drops every cached copy of the old
+/// cover (bytes, colors, decoded images) so all screens show the new one.
+void refreshCoverArt(WidgetRef ref, Song song, {String? oldArtPath}) {
+  ref.invalidate(coverBytesProvider(song));
+  ref.invalidate(coverColorProvider(song));
+  ref.invalidate(coverToneProvider(song));
+  if (oldArtPath != null) FileImage(File(oldArtPath)).evict();
+  final id = int.tryParse(song.id);
+  if (id != null) ArtworkCache.forget(id);
+  PaintingBinding.instance.imageCache
+    ..clear()
+    ..clearLiveImages();
+}
 
 /// Brightness of the cover (0 dark … 1 bright) and a color taken from it.
 class CoverTone {
@@ -21,10 +38,13 @@ class CoverTone {
   }
 }
 
-final coverToneProvider = FutureProvider.family<CoverTone?, Song>((ref, song) async {
+FutureProvider<CoverTone?> coverToneProvider(Song song) => _coverTone(CoverKey(song));
+
+final _coverTone = FutureProvider.family<CoverTone?, CoverKey>((ref, key) async {
+  final song = key.song;
   final bytes = await ref.watch(coverBytesProvider(song).future);
   if (bytes == null) return null;
-  final p = await DynamicColorService().extractColors(MemoryImage(bytes), key: 'tone_${song.id}');
+  final p = await DynamicColorService().extractColors(MemoryImage(bytes), key: 'tone_${song.id}_${song.albumArtPath}');
   final lum = p.dominant.computeLuminance();
   return CoverTone(lum, p.vibrant ?? p.lightVibrant ?? p.muted ?? p.dominant);
 });

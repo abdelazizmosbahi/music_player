@@ -5,6 +5,8 @@ import '../../core/utils/duration_formatter.dart';
 import '../../data/models/lyrics_data.dart';
 import '../../data/models/song.dart';
 import '../../services/lyrics_service.dart';
+import '../../services/network_access.dart';
+import '../../services/web_lyrics_sources.dart' show lastWebError;
 import 'lyrics_save_helper.dart';
 
 Future<void> showLyricsSearchSheet(BuildContext context, Song song) {
@@ -153,13 +155,38 @@ class _LyricsSearchSheetState extends State<_LyricsSearchSheet> {
     }
     final results = _results ?? [];
     if (results.isEmpty) {
+      final err = LyricsService.lastNetworkError ?? lastWebError;
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          child: Text(
-            'Nothing found. Try fixing the title or artist, or check your internet connection.',
-            style: AppTextStyles.bodyMediumSecondary,
-            textAlign: TextAlign.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                err != null
+                    ? "LocalWave can't reach the internet.\n\n"
+                        'Android may be blocking it to save battery even though mobile data is allowed. '
+                        'Tap below and choose "Allow", then search again.\n\n(${_shortError(err)})'
+                    : 'No lyrics found for this title and artist. Try changing them above.',
+                style: AppTextStyles.bodyMediumSecondary,
+                textAlign: TextAlign.center,
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: () async {
+                    await NetworkAccess.requestUnrestricted();
+                    if (mounted) _search();
+                  },
+                  icon: const Icon(Icons.battery_charging_full_rounded),
+                  label: const Text('Allow & retry'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.accent,
+                    foregroundColor: Colors.black,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       );
@@ -271,4 +298,9 @@ class _LyricsSearchSheetState extends State<_LyricsSearchSheet> {
       ],
     );
   }
+}
+
+String _shortError(String e) {
+  final m = RegExp(r'(OS Error: [^,]+|Failed host lookup|Connection (refused|reset|timed out)|HandshakeException[^:]*)').firstMatch(e);
+  return m?.group(0) ?? (e.length > 80 ? '${e.substring(0, 80)}…' : e);
 }

@@ -12,6 +12,7 @@ import 'services/audio_handler.dart';
 import 'services/audio_player_service.dart';
 import 'services/lock_screen_lyrics.dart';
 import 'services/lock_screen_player_controller.dart';
+import 'services/network_access.dart';
 import 'services/vinyl_bubble_controller.dart';
 import 'services/widget_controller.dart';
 
@@ -60,6 +61,9 @@ Future<void> _initAudioService() async {
     // Request notification permission on Android 13+
     if (Platform.isAndroid) {
       await Permission.notification.request();
+      // Without this, Android's App Standby can cut LocalWave's internet
+      // (lyrics / artist photos fail with "Network is unreachable").
+      await NetworkAccess.askOnce();
     }
 
     final audioHandler = await AudioService.init<LocalWaveAudioHandler>(
@@ -86,6 +90,7 @@ Future<void> _initAudioService() async {
           .firstWhere((s) => s.name == style, orElse: () => TransitionStyle.crossfade);
     } catch (_) {}
 
+    await audioHandler.restoreModes(); // shuffle / repeat as you left them
     audioService = AudioPlayerService(audioHandler);
     _container.read(audioServiceReadyProvider.notifier).setReady(audioService);
 

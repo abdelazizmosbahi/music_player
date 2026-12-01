@@ -98,7 +98,8 @@ object LockScreenWatcher {
         showing = false
         val act = activity?.get()
         act?.applyShowWhenLocked(false)
-        if (launchedFromBackground) act?.moveTaskToBack(true)
+        // Stay in LocalWave after unlocking (the lock player closes and the app's
+        // last screen shows) instead of jumping back to the previous app.
     }
 }
 
@@ -331,6 +332,35 @@ class MainActivity : AudioServiceActivity() {
                         if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         result.success(null)
+                    }
+
+                    "setRingtone" -> {
+                        val path = call.argument<String>("path")
+                        val type = when (call.argument<String>("type")) {
+                            "notification" -> android.media.RingtoneManager.TYPE_NOTIFICATION
+                            "alarm" -> android.media.RingtoneManager.TYPE_ALARM
+                            else -> android.media.RingtoneManager.TYPE_RINGTONE
+                        }
+                        if (path == null) { result.success("error"); return@setMethodCallHandler }
+                        if (!android.provider.Settings.System.canWrite(this)) {
+                            try {
+                                startActivity(
+                                    Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS)
+                                        .setData(android.net.Uri.parse("package:$packageName"))
+                                )
+                            } catch (_: Exception) {}
+                            result.success("needs_permission")
+                            return@setMethodCallHandler
+                        }
+                        MediaScannerConnection.scanFile(this, arrayOf(path), arrayOf("audio/mp4")) { _, uri ->
+                            val ok = try {
+                                if (uri == null) false else {
+                                    android.media.RingtoneManager.setActualDefaultRingtoneUri(this, type, uri)
+                                    true
+                                }
+                            } catch (_: Throwable) { false }
+                            main.post { result.success(if (ok) "ok" else "error") }
+                        }
                     }
 
                     "sdkInt" -> result.success(Build.VERSION.SDK_INT)

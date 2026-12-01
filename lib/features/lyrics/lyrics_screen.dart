@@ -9,6 +9,7 @@ import '../../data/models/song.dart';
 import '../../providers/media_provider.dart';
 import '../../services/auto_sync_service.dart';
 import '../../services/lyrics_settings.dart';
+import '../../services/lyrics_service.dart';
 import '../../services/native_bridge.dart';
 import 'lyrics_editor_screen.dart';
 import 'lyrics_save_helper.dart';
@@ -150,7 +151,10 @@ class _LyricsScreenState extends ConsumerState<LyricsScreen> {
                 style: AppTextStyles.headingMedium.copyWith(color: Colors.white)),
             const SizedBox(height: 8),
             Text(
-              'Search online, or write them yourself and sync them to the song.',
+              LyricsService.lastNetworkError != null
+                  ? "Couldn't reach the internet to look for lyrics. Make sure LocalWave is allowed to use "
+                      'mobile data / Wi-Fi (Settings → Apps → LocalWave → Data usage).'
+                  : 'Search online, or write them yourself and sync them to the song.',
               style: AppTextStyles.bodySmall.copyWith(color: Colors.white70),
               textAlign: TextAlign.center,
             ),

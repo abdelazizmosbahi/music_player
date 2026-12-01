@@ -3,12 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import '../../data/models/song.dart';
+import '../player_theme/player_theme.dart' show CoverKey;
 import '../../services/dynamic_color_service.dart';
 
 /// Background color taken from the song's cover art (null if it has none).
 /// Tuned for white lyrics on top: a rich, fairly dark version of the
 /// cover's most characteristic color.
-final coverColorProvider = FutureProvider.family<Color?, Song>((ref, song) async {
+FutureProvider<Color?> coverColorProvider(Song song) => _coverColor(CoverKey(song));
+
+final _coverColor = FutureProvider.family<Color?, CoverKey>((ref, key) async {
+  final song = key.song;
   ImageProvider? image;
   if (song.albumArtPath != null && File(song.albumArtPath!).existsSync()) {
     image = FileImage(File(song.albumArtPath!));
@@ -22,7 +26,7 @@ final coverColorProvider = FutureProvider.family<Color?, Song>((ref, song) async
   if (image == null) return null;
 
   try {
-    final palette = await DynamicColorService().extractColors(image, key: 'lyrics_${song.id}');
+    final palette = await DynamicColorService().extractColors(image, key: 'lyrics_${song.id}_${song.albumArtPath}');
     if (palette.vibrant == null && palette.dominant == Colors.grey) return null; // extraction failed
     final base = palette.vibrant ?? palette.darkVibrant ?? palette.muted ?? palette.dominant;
     return _forWhiteText(base);

@@ -437,16 +437,22 @@ class LyricsService {
         return null;
       }
       final body = await res.transform(utf8.decoder).join();
+      lastNetworkError = null;
       return jsonDecode(body);
     } catch (e) {
       _log('GET $path failed: $e');
       _networkProblem = true;
+      lastNetworkError = e.toString();
       return null;
     } finally {
       client.close(force: true);
       release.complete();
     }
   }
+
+  /// Last connection error (null after a successful request) — shown to the
+  /// user so "no internet access" isn't mistaken for "no lyrics found".
+  static String? lastNetworkError;
 
   /// Set when the last online lookup failed for network/rate-limit reasons.
   bool _networkProblem = false;

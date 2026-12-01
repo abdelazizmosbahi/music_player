@@ -6,6 +6,7 @@ import '../../data/models/song.dart';
 import '../../providers/media_provider.dart';
 import '../../shared_widgets/album_art_placeholder.dart';
 import '../../shared_widgets/version_badge.dart';
+import '../../shared_widgets/artist_credit_text.dart';
 
 const double _kRow = 64;
 
@@ -185,8 +186,7 @@ class _QueueRow extends StatelessWidget {
                         ],
                       ],
                     ),
-                    Text(song.artist,
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.bodySmallSecondary),
+                    ArtistCreditText(song, style: AppTextStyles.bodySmallSecondary),
                   ],
                 ),
               ),

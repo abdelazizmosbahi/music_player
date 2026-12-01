@@ -49,8 +49,26 @@ class PlayerThemeNotifier extends StateNotifier<PlayerTheme> {
 final playerThemeProvider =
     StateNotifierProvider<PlayerThemeNotifier, PlayerTheme>((ref) => PlayerThemeNotifier());
 
+/// Cache key for anything derived from a song's cover. Song equality is by
+/// id only, which kept serving the OLD cover after "Edit song info" changed
+/// it; this key also includes the cover path, so a new cover = a new entry.
+class CoverKey {
+  final Song song;
+  const CoverKey(this.song);
+
+  @override
+  bool operator ==(Object other) =>
+      other is CoverKey && other.song.id == song.id && other.song.albumArtPath == song.albumArtPath;
+
+  @override
+  int get hashCode => Object.hash(song.id, song.albumArtPath);
+}
+
 /// Raw cover-art bytes for a song (null when it has none).
-final coverBytesProvider = FutureProvider.family<Uint8List?, Song>((ref, song) async {
+FutureProvider<Uint8List?> coverBytesProvider(Song song) => _coverBytes(CoverKey(song));
+
+final _coverBytes = FutureProvider.family<Uint8List?, CoverKey>((ref, key) async {
+  final song = key.song;
   if (song.albumArtPath != null) {
     final f = File(song.albumArtPath!);
     if (f.existsSync()) return f.readAsBytes();

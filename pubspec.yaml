@@ -49,6 +49,7 @@ dependencies:
   path_parsing: ^1.0.2
   file_picker: ^8.0.3
   whisper_ggml: 2.9.0
+  ffmpeg_kit_flutter_new_min: 2.1.0
   youtube_player_iframe: 6.0.2
   url_launcher: ^6.3.3
 

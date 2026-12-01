@@ -6,6 +6,7 @@ import '../core/utils/duration_formatter.dart';
 import '../data/models/song.dart';
 import 'album_art_placeholder.dart';
 import 'version_badge.dart';
+import 'artist_credit_text.dart';
 
 class SongTile extends StatelessWidget {
   final Song song;
@@ -100,12 +101,7 @@ class SongTile extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      song.artist,
-                      style: AppTextStyles.bodySmallSecondary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    ArtistCreditText(song, style: AppTextStyles.bodySmallSecondary),
                   ],
                 ),
               ),
