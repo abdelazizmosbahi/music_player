@@ -1,39 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- LocalWave: a vinyl record with a sound wave across it (108dp adaptive canvas, 66dp safe zone) -->
+<!-- LocalWave: a rounded play button sending out sound waves (108dp canvas, 66dp safe zone) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- soft shadow -->
-    <path android:fillColor="#33000000" android:pathData="M24.5,55.5a30,30 0,1 0,60,0a30,30 0,1 0,-60,0z" />
-    <!-- disc -->
-    <path android:fillColor="#FF0E0E0E" android:pathData="M24,54a30,30 0,1 0,60,0a30,30 0,1 0,-60,0z" />
-    <path android:strokeColor="#FF2E2E2E" android:strokeWidth="0.9" android:fillColor="#00000000" android:pathData="M27,54a27,27 0,1 0,54,0a27,27 0,1 0,-54,0z" />
-    <path android:strokeColor="#FF2E2E2E" android:strokeWidth="0.9" android:fillColor="#00000000" android:pathData="M30,54a24,24 0,1 0,48,0a24,24 0,1 0,-48,0z" />
-    <path android:strokeColor="#FF2E2E2E" android:strokeWidth="0.9" android:fillColor="#00000000" android:pathData="M33,54a21,21 0,1 0,42,0a21,21 0,1 0,-42,0z" />
-    <path android:strokeColor="#FF2E2E2E" android:strokeWidth="0.9" android:fillColor="#00000000" android:pathData="M36,54a18,18 0,1 0,36,0a18,18 0,1 0,-36,0z" />
-    <path android:strokeColor="#FF2E2E2E" android:strokeWidth="0.9" android:fillColor="#00000000" android:pathData="M38.5,54a15.5,15.5 0,1 0,31,0a15.5,15.5 0,1 0,-31,0z" />
-    <!-- light reflection -->
-    <path android:pathData="M54,24A30,30 0,0 1,80,39L54,54z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="60" android:startY="26" android:endX="70" android:endY="48"
-                android:startColor="#40FFFFFF" android:endColor="#00FFFFFF" />
-        </aapt:attr>
-    </path>
-    <path android:pathData="M54,84A30,30 0,0 1,28,69L54,54z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="48" android:startY="82" android:endX="38" android:endY="60"
-                android:startColor="#26FFFFFF" android:endColor="#00FFFFFF" />
-        </aapt:attr>
-    </path>
-    <!-- center label -->
-    <path android:fillColor="#FF1ED760" android:pathData="M43,54a11,11 0,1 0,22,0a11,11 0,1 0,-22,0z" />
-    <path android:fillColor="#FF0A6B33" android:pathData="M51.8,54a2.2,2.2 0,1 0,4.4,0a2.2,2.2 0,1 0,-4.4,0z" />
-    <!-- the wave, running across the record -->
-    <path android:strokeColor="#FF0E0E0E" android:strokeWidth="7.5" android:strokeLineCap="round"
-        android:fillColor="#00000000"
-        android:pathData="M31,54q5.75,-9 11.5,0t11.5,0t11.5,0t11.5,0" />
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.8" android:strokeLineCap="round"
-        android:fillColor="#00000000"
-        android:pathData="M31,54q5.75,-9 11.5,0t11.5,0t11.5,0t11.5,0" />
+    <group android:translateX="-1.4" android:pivotX="54" android:pivotY="54" android:scaleX="0.96" android:scaleY="0.96">
+        <!-- soft shadow -->
+        <group android:translateY="1.6">
+            <path android:fillColor="#38000000" android:strokeColor="#38000000" android:strokeWidth="6"
+                android:strokeLineJoin="round" android:pathData="M33,40L33,68L54,54Z" />
+            <path android:strokeColor="#2E000000" android:strokeWidth="5.5" android:strokeLineCap="round"
+                android:pathData="M61.43,47.31A10,10 0,0 1,61.43,60.69" />
+            <path android:strokeColor="#2E000000" android:strokeWidth="5.5" android:strokeLineCap="round"
+                android:pathData="M66.63,42.63A17,17 0,0 1,66.63,65.37" />
+            <path android:strokeColor="#2E000000" android:strokeWidth="5.5" android:strokeLineCap="round"
+                android:pathData="M71.83,37.94A24,24 0,0 1,71.83,70.06" />
+        </group>
+        <!-- play button -->
+        <path android:fillColor="#FFFFFFFF" android:strokeColor="#FFFFFFFF" android:strokeWidth="6"
+            android:strokeLineJoin="round" android:pathData="M33,40L33,68L54,54Z" />
+        <!-- sound waves -->
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5.5" android:strokeLineCap="round"
+            android:pathData="M61.43,47.31A10,10 0,0 1,61.43,60.69" />
+        <path android:strokeColor="#D9FFFFFF" android:strokeWidth="5.5" android:strokeLineCap="round"
+            android:pathData="M66.63,42.63A17,17 0,0 1,66.63,65.37" />
+        <path android:strokeColor="#A6FFFFFF" android:strokeWidth="5.5" android:strokeLineCap="round"
+            android:pathData="M71.83,37.94A24,24 0,0 1,71.83,70.06" />
+    </group>
 </vector>

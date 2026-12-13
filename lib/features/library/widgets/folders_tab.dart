@@ -5,7 +5,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../data/models/song.dart';
 import '../../../providers/media_provider.dart';
 import '../../../shared_widgets/song_tile.dart';
-import '../../playlists/add_to_playlist_sheet.dart';
+import '../../../shared_widgets/song_selection.dart';
 import '../../../core/back_dispatcher.dart';
 
 /// A folder in the music tree: its subfolders and the songs directly inside.
@@ -107,6 +107,8 @@ class _FoldersTabState extends ConsumerState<FoldersTab> {
   @override
   Widget build(BuildContext context) {
     final treeAsync = ref.watch(folderTreeProvider);
+    final sel = ref.watch(songSelectionProvider('tab_folders'));
+    final library = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
     return treeAsync.when(
       data: (root) {
         if (root.totalSongs == 0) {
@@ -124,7 +126,10 @@ class _FoldersTabState extends ConsumerState<FoldersTab> {
         final folders = node.sortedChildren;
         final songs = node.songs;
 
-        return Column(
+        return SongPickArea(
+          selection: sel,
+          pool: library,
+          child: Column(
             children: [
               _Breadcrumb(
                 root: root,
@@ -133,7 +138,7 @@ class _FoldersTabState extends ConsumerState<FoldersTab> {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.only(bottom: 140),
+                  padding: const EdgeInsets.only(bottom: 160),
                   children: [
                     if (resolved.isNotEmpty)
                       ListTile(
@@ -146,6 +151,9 @@ class _FoldersTabState extends ConsumerState<FoldersTab> {
                       ),
                     for (final f in folders)
                       ListTile(
+                        tileColor: sel.active && sel.groupPicked(f.allSongs)
+                            ? AppColors.accent.withValues(alpha: 0.12)
+                            : null,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
                         leading: Container(
                           width: 48,
@@ -169,9 +177,13 @@ class _FoldersTabState extends ConsumerState<FoldersTab> {
                           ].join(' · '),
                           style: AppTextStyles.bodySmallSecondary,
                         ),
-                        trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textTertiary),
+                        trailing: sel.active
+                            ? selectionTick(sel.groupPicked(f.allSongs))
+                            : const Icon(Icons.chevron_right_rounded, color: AppColors.textTertiary),
+                        // While selecting, tapping still opens the folder (to pick inside it);
+                        // the tick selects the whole folder.
                         onTap: () => setState(() => _stack.add(f)),
-                        onLongPress: () => showAddToPlaylistSheet(context, ref, f.allSongs),
+                        onLongPress: () => sel.toggleGroup(f.allSongs),
                       ),
                     if (songs.isNotEmpty && folders.isNotEmpty)
                       Padding(
@@ -179,15 +191,22 @@ class _FoldersTabState extends ConsumerState<FoldersTab> {
                         child: Text('Songs in this folder', style: AppTextStyles.labelLarge),
                       ),
                     for (final s in songs)
-                      SongTile(
-                        song: s,
-                        onTap: () => ref.read(audioServiceProvider).playSong(s, fromList: songs),
-                        onLongPress: () => showAddToPlaylistSheet(context, ref, [s]),
+                      ColoredBox(
+                        color: sel.ids.contains(s.id) ? AppColors.accent.withValues(alpha: 0.12) : Colors.transparent,
+                        child: SongTile(
+                          song: s,
+                          leading: sel.active ? selectionTick(sel.ids.contains(s.id)) : null,
+                          onTap: () => sel.active
+                              ? sel.toggle(s)
+                              : ref.read(audioServiceProvider).playSong(s, fromList: songs),
+                          onLongPress: () => sel.toggle(s),
+                        ),
                       ),
                   ],
                 ),
               ),
             ],
+          ),
         );
       },
       loading: () => const Center(child: CircularProgressIndicator(color: AppColors.accent)),

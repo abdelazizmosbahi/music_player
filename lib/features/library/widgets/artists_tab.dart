@@ -5,6 +5,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../providers/media_provider.dart';
 import '../artist_detail_screen.dart';
 import '../../../data/models/song.dart';
+import '../../../shared_widgets/song_selection.dart';
 import '../../../shared_widgets/artist_avatar.dart';
 
 class ArtistsTab extends ConsumerWidget {
@@ -15,6 +16,9 @@ class ArtistsTab extends ConsumerWidget {
     final artistsAsync = ref.watch(allArtistsProvider);
     final filter = ref.watch(artistFilterProvider);
     final library = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
+    final sel = ref.watch(songSelectionProvider('tab_artists'));
+    // The artist's songs that match the chosen filter (what selecting picks).
+    List<Song> songsOf(String name) => artistSongGroups(library, name)[filter]!;
 
     return artistsAsync.when(
       data: (allArtists) {
@@ -44,8 +48,11 @@ class ArtistsTab extends ConsumerWidget {
                 : allArtists.where((a) => countOf(a.name, f) > 0).length,
         };
 
-        return ListView.builder(
-          padding: const EdgeInsets.only(bottom: 140),
+        return SongPickArea(
+          selection: sel,
+          pool: library,
+          child: ListView.builder(
+          padding: const EdgeInsets.only(bottom: 160),
           itemCount: artists.length + 1,
           itemBuilder: (context, i) {
             if (i == 0) {
@@ -70,21 +77,31 @@ class ArtistsTab extends ConsumerWidget {
               ArtistSongFilter.withFeatures => '$n songs with features',
               ArtistSongFilter.featuredOn => 'Featured on $n songs',
             };
+            // Only computed while selecting (visible rows only).
+            final picked = sel.active && sel.groupPicked(songsOf(artist.name));
             return ListTile(
+              tileColor: picked ? AppColors.accent.withValues(alpha: 0.12) : null,
               contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
               leading: ArtistAvatar(name: artist.name, size: 56),
+              trailing: sel.active ? selectionTick(picked) : null,
+              onLongPress: () => sel.toggleGroup(songsOf(artist.name)),
               title: Text(artist.name, style: AppTextStyles.bodyLarge,
                 maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text(
                 filter == ArtistSongFilter.all ? '$label · ${artist.albums.length} albums' : label,
                 style: AppTextStyles.bodySmallSecondary),
               onTap: () {
+                if (sel.active) {
+                  sel.toggleGroup(songsOf(artist.name));
+                  return;
+                }
                 Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => ArtistDetailScreen(artist: artist)),
+                  MaterialPageRoute<void>(builder: (_) => ArtistDetailScreen(artist: artist)),
                 );
               },
             );
           },
+          ),
         );
       },
       loading: () => const Center(child: CircularProgressIndicator(color: AppColors.accent)),

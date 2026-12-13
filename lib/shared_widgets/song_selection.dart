@@ -39,7 +39,54 @@ class SongSelection extends ChangeNotifier {
   }
 
   List<Song> picked(List<Song> songs) => songs.where((s) => ids.contains(s.id)).toList();
+
+  /// True when every song of a group (album, artist, folder) is selected.
+  bool groupPicked(List<Song> songs) => songs.isNotEmpty && songs.every((s) => ids.contains(s.id));
+
+  /// Selects a whole group, or unselects it if it was fully selected.
+  void toggleGroup(List<Song> songs) {
+    active = true;
+    if (groupPicked(songs)) {
+      ids.removeAll(songs.map((s) => s.id));
+    } else {
+      ids.addAll(songs.map((s) => s.id));
+    }
+    notifyListeners();
+  }
 }
+
+/// Selection keys of the Library tabs (Back clears them first).
+const librarySelectionKeys = ['library_search', 'tab_albums', 'tab_artists', 'tab_folders'];
+
+/// Library tab body + the selection bar floating above the mini player.
+/// [pool] = every song that can be picked (normally the whole library).
+class SongPickArea extends StatelessWidget {
+  final SongSelection selection;
+  final List<Song> pool;
+  final Widget child;
+  const SongPickArea({super.key, required this.selection, required this.pool, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Stack(
+        children: [
+          child,
+          if (selection.active)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 80, // above the app's mini player / navigation
+              child: SelectionBottomBar(selection: selection, songs: pool),
+            ),
+        ],
+      );
+}
+
+/// Round tick drawn over a cover while selecting.
+Widget coverTick(bool selected) => Container(
+      decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+      padding: const EdgeInsets.all(2),
+      child: selectionTick(selected),
+    );
 
 /// One selection per screen (keyed, e.g. 'album_123'); disposed with the screen.
 final songSelectionProvider =

@@ -14,6 +14,8 @@ import '../../services/audio_handler.dart' show TransitionStyle;
 import '../../services/lyrics_settings.dart';
 import '../../main.dart' show audioInitError;
 import '../equalizer/equalizer_sheet.dart';
+import '../../services/excluded_folders.dart';
+import 'excluded_folders_screen.dart';
 
 enum SettingsSection {
   playback('Playback & sound', 'Crossfade, transitions, equalizer, background play', Icons.graphic_eq_rounded, Color(0xFF1ED760)),
@@ -201,6 +203,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const SnackBar(content: Text('Music library updated')),
                 );
               }
+            },
+          ),
+          FutureBuilder<List<String>>(
+            future: ExcludedFolders.load(),
+            builder: (context, snap) {
+              final n = snap.data?.length ?? 0;
+              return _buildActionTile(
+                title: 'Excluded folders',
+                subtitle: n == 0 ? 'Hide folders from your library (e.g. WhatsApp audio)' : '$n folder${n == 1 ? '' : 's'} hidden · tap to edit',
+                icon: Icons.folder_off_rounded,
+                onTap: () async {
+                  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ExcludedFoldersScreen()));
+                  if (mounted) setState(() {});
+                },
+              );
             },
           ),
           _buildActionTile(

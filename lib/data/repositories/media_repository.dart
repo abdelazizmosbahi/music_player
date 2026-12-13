@@ -5,6 +5,7 @@ import '../datasources/local_media_scanner.dart';
 import '../models/song.dart';
 import '../models/album.dart';
 import '../models/artist.dart';
+import '../../services/excluded_folders.dart';
 
 class MediaRepository {
   final DatabaseHelper _db = DatabaseHelper.instance;
@@ -88,27 +89,25 @@ class MediaRepository {
 
   /// Returns all cached songs from the database.
   Future<List<Song>> getAllSongs() async {
-    final maps = await _db.query('songs', orderBy: 'title ASC');
+    final f = await ExcludedFolders.sqlFilter();
+    final db = await _db.database;
+    final maps = await db.query('songs', where: f?.$1, whereArgs: f?.$2, orderBy: 'title ASC');
     return maps.map(Song.fromMap).toList();
   }
 
   /// Returns songs sorted by date added (most recent first).
   Future<List<Song>> getRecentlyAdded({int limit = 20}) async {
-    final maps = await _db.query(
-      'songs',
-      orderBy: 'dateAdded DESC',
-      limit: limit,
-    );
+    final f = await ExcludedFolders.sqlFilter();
+    final db = await _db.database;
+    final maps = await db.query('songs', where: f?.$1, whereArgs: f?.$2, orderBy: 'dateAdded DESC', limit: limit);
     return maps.map(Song.fromMap).toList();
   }
 
   /// Returns songs sorted by play count (most played first).
   Future<List<Song>> getMostPlayed({int limit = 20}) async {
-    final maps = await _db.query(
-      'songs',
-      orderBy: 'playCount DESC',
-      limit: limit,
-    );
+    final f = await ExcludedFolders.sqlFilter();
+    final db = await _db.database;
+    final maps = await db.query('songs', where: f?.$1, whereArgs: f?.$2, orderBy: 'playCount DESC', limit: limit);
     return maps.map(Song.fromMap).toList();
   }
 
@@ -230,13 +229,15 @@ class MediaRepository {
   /// Returns recently played songs (unique, most recent first).
   Future<List<Song>> getRecentlyPlayed({int limit = 20}) async {
     final db = await _db.database;
+    final f = await ExcludedFolders.sqlFilter('s.filePath');
     final results = await db.rawQuery('''
       SELECT s.* FROM songs s
       INNER JOIN playback_history ph ON s.id = ph.songId
+      ${f == null ? '' : 'WHERE ${f.$1}'}
       GROUP BY s.id
       ORDER BY MAX(ph.playedAt) DESC
       LIMIT ?
-    ''', [limit]);
+    ''', [...?f?.$2, limit]);
 
     return results.map(Song.fromMap).toList();
   }

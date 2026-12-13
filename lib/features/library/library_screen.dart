@@ -52,12 +52,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _backToken = BackDispatcher.register(context, () {
-        if (!_searching) return false;
-        final sel = ref.read(songSelectionProvider('library_search'));
-        if (sel.active) {
-          sel.clear();
-          return true;
+        for (final key in librarySelectionKeys) {
+          final sel = ref.read(songSelectionProvider(key));
+          if (sel.active) {
+            sel.clear();
+            return true;
+          }
         }
+        if (!_searching) return false;
         setState(() {
           _searching = false;
           _query = '';

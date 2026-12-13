@@ -78,14 +78,8 @@ class LibrarySearchResults extends ConsumerWidget {
     final sel = ref.watch(songSelectionProvider('library_search'));
     final pool = <Song>[...songs, for (final a in albums) ...a.songs];
     final selecting = sel.active;
-    bool albumPicked(Album a) => a.songs.isNotEmpty && a.songs.every((s) => sel.ids.contains(s.id));
-    void toggleAlbum(Album a) {
-      final all = albumPicked(a);
-      for (final s in a.songs) {
-        if (all == sel.ids.contains(s.id)) sel.toggle(s);
-      }
-      if (sel.ids.isEmpty) sel.start();
-    }
+    bool albumPicked(Album a) => sel.groupPicked(a.songs);
+    void toggleAlbum(Album a) => sel.toggleGroup(a.songs);
 
     return Stack(
       children: [
