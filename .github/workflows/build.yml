@@ -1,8 +1,6 @@
-# Builds LocalWave on GitHub-hosted machines:
-#   android → release APK (signed with the LOCALWAVE_KEYSTORE secret, so it
-#             installs as an update over the app already on the phone)
-#   ios     → unsigned .ipa (install with Sideloadly using your Apple ID)
-# Download both from the run's "Artifacts".
+# Builds the LocalWave Android release APK on a GitHub-hosted machine,
+# signed with the LOCALWAVE_KEYSTORE secret, so it installs as an update
+# over the app already on the phone. Download it from the run's "Artifacts".
 name: Build LocalWave
 
 on:
@@ -53,39 +51,4 @@ jobs:
         with:
           name: LocalWave-Android
           path: build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 14
-
-  ios:
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: 3.50.1
-          cache: true
-
-      - name: Dependencies
-        run: flutter pub get
-
-      - name: Build (no code signing)
-        run: flutter build ios --release --no-codesign
-
-      - name: Package .ipa
-        run: |
-          cd build/ios/iphoneos
-          mkdir -p Payload
-          cp -R Runner.app Payload/
-          zip -qry LocalWave-unsigned.ipa Payload
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: LocalWave-iOS
-          path: build/ios/iphoneos/LocalWave-unsigned.ipa
           retention-days: 14
