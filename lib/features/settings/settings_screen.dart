@@ -13,9 +13,27 @@ import '../now_playing/player_styles.dart';
 import '../../services/audio_handler.dart' show TransitionStyle;
 import '../../services/lyrics_settings.dart';
 import '../../main.dart' show audioInitError;
+import '../equalizer/equalizer_sheet.dart';
 
+enum SettingsSection {
+  playback('Playback & sound', 'Crossfade, transitions, equalizer, background play', Icons.graphic_eq_rounded, Color(0xFF1ED760)),
+  lyrics('Lyrics', 'Finding, saving, syncing and showing lyrics', Icons.lyrics_rounded, Color(0xFF509BF5)),
+  player('Lock screen & floating player', 'Lock-screen player, side bar, notification lyrics', Icons.screen_lock_portrait_rounded, Color(0xFF9C27B0)),
+  appearance('Appearance', 'Accent color, player theme and style', Icons.palette_rounded, Color(0xFFFF9800)),
+  library('Library & storage', 'Rescan, data saver, file access, cache', Icons.library_music_rounded, Color(0xFFE91E63)),
+  about('About', 'Version, legal, licenses, privacy', Icons.info_rounded, Color(0xFF8D8D8D));
+
+  final String label;
+  final String description;
+  final IconData icon;
+  final Color color;
+  const SettingsSection(this.label, this.description, this.icon, this.color);
+}
+
+/// Settings: a list of modules; each opens its own page.
 class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({super.key});
+  final SettingsSection? section;
+  const SettingsScreen({super.key, this.section});
 
   @override
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
@@ -28,17 +46,60 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final section = widget.section;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Settings'),
+        title: Text(section?.label ?? 'Settings'),
         centerTitle: true,
       ),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 40),
-        children: [
-          // Playback Section
-          _buildSectionHeader('Playback'),
+        children: switch (section) {
+          null => _menu(),
+          SettingsSection.playback => _playbackItems(),
+          SettingsSection.lyrics => _lyricsItems(),
+          SettingsSection.player => _playerItems(),
+          SettingsSection.appearance => _appearanceItems(),
+          SettingsSection.library => _libraryItems(),
+          SettingsSection.about => _aboutItems(),
+        },
+      ),
+    );
+  }
+
+  List<Widget> _menu() => [
+        const SizedBox(height: 8),
+        for (final sec in SettingsSection.values)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Material(
+              color: AppColors.card,
+              borderRadius: BorderRadius.circular(14),
+              child: ListTile(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                leading: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: sec.color.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(sec.icon, color: sec.color),
+                ),
+                title: Text(sec.label, style: AppTextStyles.bodyLarge),
+                subtitle: Text(sec.description, style: AppTextStyles.bodySmallSecondary),
+                trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textTertiary),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => SettingsScreen(section: sec),
+                )),
+              ),
+            ),
+          ),
+      ];
+
+  List<Widget> _playbackItems() => [
           _buildSliderTile(
             title: 'Crossfade',
             subtitle: _crossfadeDuration < 1
@@ -99,12 +160,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             },
           ),
 
-          // Lyrics Section
-          _buildSectionHeader('Lyrics'),
-          ..._buildLyricsSettings(),
+          _buildActionTile(
+            title: 'Equalizer',
+            subtitle: 'Bands, presets and your phone\'s sound effects (Dolby Atmos / DTS)',
+            icon: Icons.equalizer_rounded,
+            onTap: () => showEqualizerSheet(context),
+          ),
+        ];
 
-          // Library Section
-          _buildSectionHeader('Library'),
+  List<Widget> _appearanceItems() => [
+          _buildAccentColorPicker(),
+          _buildPlayerThemePicker(),
+          _buildActionTile(
+            title: 'Player style',
+            subtitle: '${ref.watch(playerStyleProvider).label} · vinyl, spectrum, bars, pulse…',
+            icon: ref.watch(playerStyleProvider).icon,
+            onTap: () => showPlayerStylePicker(context, ref),
+          ),
+
+        ];
+
+  List<Widget> _libraryItems() => [
           _buildActionTile(
             title: 'Rescan Music',
             subtitle: 'Scan device for new music files',
@@ -128,12 +204,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             },
           ),
           _buildActionTile(
-            title: 'Exclude Folders',
-            subtitle: 'Choose folders to exclude from library',
-            icon: Icons.folder_off_rounded,
-            onTap: () {},
-          ),
-          _buildActionTile(
             title: 'Clear Cache',
             subtitle: 'Free up storage space',
             icon: Icons.cleaning_services_rounded,
@@ -142,19 +212,40 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             },
           ),
 
-          // Appearance Section
-          _buildSectionHeader('Appearance'),
-          _buildAccentColorPicker(),
-          _buildPlayerThemePicker(),
-          _buildActionTile(
-            title: 'Player style',
-            subtitle: '${ref.watch(playerStyleProvider).label} · vinyl, spectrum, bars, pulse…',
-            icon: ref.watch(playerStyleProvider).icon,
-            onTap: () => showPlayerStylePicker(context, ref),
-          ),
+          ...(() {
+            final s = ref.watch(lyricsSettingsProvider);
+            final n = ref.read(lyricsSettingsProvider.notifier);
+            return <Widget>[
+      _buildSwitchTile(
+        title: 'Data saver',
+        subtitle: 'Only use the internet for songs you open (lyrics, videos, artist photos). '
+            'In the background LocalWave only uses what is already saved on your phone.',
+        value: s.dataSaver,
+        onChanged: (v) => n.update(s.copyWith(dataSaver: v)),
+      ),
+      if (Platform.isAndroid)
+      FutureBuilder<bool>(
+        future: LyricsService.instance.hasFileWriteAccess(),
+        builder: (context, snap) {
+          final granted = snap.data ?? false;
+          return _buildActionTile(
+            title: granted ? 'Music file access: allowed' : 'Allow editing music files',
+            subtitle: granted
+                ? 'Lyrics are written into your songs\' metadata'
+                : 'Required to save lyrics inside the song files ("All files access")',
+            icon: granted ? Icons.check_circle_rounded : Icons.lock_open_rounded,
+            onTap: () async {
+              await LyricsService.instance.requestFileWriteAccess();
+              if (mounted) setState(() {});
+            },
+          );
+        },
+      ),
+            ];
+          })(),
+        ];
 
-          // About Section
-          _buildSectionHeader('About'),
+  List<Widget> _aboutItems() => [
           _buildInfoTile(
             title: 'Version',
             value: AppConstants.appVersion,
@@ -184,24 +275,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             title: 'Privacy Policy',
             subtitle: 'We only access local files on your device',
             icon: Icons.shield_rounded,
-            onTap: () {},
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (d) => AlertDialog(
+                backgroundColor: AppColors.card,
+                title: const Text('Privacy'),
+                content: const Text(
+                    'LocalWave plays the music files on your phone. Nothing is uploaded and there is no account. '
+                    'It only goes online to look up lyrics, artist photos and music videos for your songs.'),
+                actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
+              ),
+            ),
           ),
-        ],
-      ),
-    );
-  }
+        ];
 
-  List<Widget> _buildLyricsSettings() {
+  List<Widget> _lyricsItems() {
     final s = ref.watch(lyricsSettingsProvider);
     final n = ref.read(lyricsSettingsProvider.notifier);
     return [
-      _buildSwitchTile(
-        title: 'Data saver',
-        subtitle: 'Only use the internet for songs you open (lyrics, videos, artist photos). '
-            'In the background LocalWave only uses what is already saved on your phone.',
-        value: s.dataSaver,
-        onChanged: (v) => n.update(s.copyWith(dataSaver: v)),
-      ),
       _buildSwitchTile(
         title: 'Find lyrics automatically',
         subtitle: 'Search lrclib.net when a song has no lyrics (needs internet)',
@@ -250,6 +341,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         value: s.autoSync,
         onChanged: (v) => n.update(s.copyWith(autoSync: v)),
       ),
+      _buildSwitchTile(
+        title: 'Keep screen on in lyrics',
+        subtitle: 'Screen won\'t turn off while the lyrics screen is open',
+        value: s.keepScreenOn,
+        onChanged: (v) => n.update(s.copyWith(keepScreenOn: v)),
+      ),
+    ];
+  }
+
+  List<Widget> _playerItems() {
+    final s = ref.watch(lyricsSettingsProvider);
+    final n = ref.read(lyricsSettingsProvider.notifier);
+    return [
       _buildSwitchTile(
         title: 'Lyrics in notification & lock screen',
         subtitle: 'Shows the current line in place of the artist name',
@@ -301,30 +405,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             );
           },
         ),
-      _buildSwitchTile(
-        title: 'Keep screen on in lyrics',
-        subtitle: 'Screen won\'t turn off while the lyrics screen is open',
-        value: s.keepScreenOn,
-        onChanged: (v) => n.update(s.copyWith(keepScreenOn: v)),
-      ),
-      if (Platform.isAndroid)
-      FutureBuilder<bool>(
-        future: LyricsService.instance.hasFileWriteAccess(),
-        builder: (context, snap) {
-          final granted = snap.data ?? false;
-          return _buildActionTile(
-            title: granted ? 'Music file access: allowed' : 'Allow editing music files',
-            subtitle: granted
-                ? 'Lyrics are written into your songs\' metadata'
-                : 'Required to save lyrics inside the song files ("All files access")',
-            icon: granted ? Icons.check_circle_rounded : Icons.lock_open_rounded,
-            onTap: () async {
-              await LyricsService.instance.requestFileWriteAccess();
-              if (mounted) setState(() {});
-            },
-          );
-        },
-      ),
     ];
   }
 
@@ -455,18 +535,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Widget _buildSectionHeader(String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
-      child: Text(
-        title.toUpperCase(),
-        style: AppTextStyles.labelSmall.copyWith(
-          color: AppColors.textTertiary,
-          letterSpacing: 1.5,
-        ),
-      ),
-    );
-  }
 
   Widget _buildSwitchTile({
     required String title,

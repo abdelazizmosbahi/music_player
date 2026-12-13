@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/models/song.dart';
 import '../data/repositories/media_repository.dart';
@@ -184,6 +185,18 @@ final refreshMediaProvider = FutureProvider<List<Song>>((ref) async {
   final repo = ref.watch(mediaRepositoryProvider);
   return repo.refreshMediaLibrary();
 });
+
+/// Rescans the phone for music (pull-to-refresh) and reloads every list.
+Future<void> rescanLibrary(BuildContext context, WidgetRef ref) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  await ref.read(mediaRepositoryProvider).refreshMediaLibrary();
+  refreshAllData(ref);
+  final n = MediaRepository.lastScanChanges;
+  messenger?.showSnackBar(SnackBar(
+    content: Text(n == 0 ? 'Library is up to date' : 'Library updated · $n change${n == 1 ? '' : 's'}'),
+    duration: const Duration(seconds: 2),
+  ));
+}
 
 /// Force-refresh all data by invalidating all providers.
 void refreshAllData(WidgetRef ref) {

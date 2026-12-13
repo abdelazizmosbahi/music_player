@@ -1,14 +1,16 @@
-import '../../shared_widgets/mini_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../data/models/playlist.dart';
 import '../../data/models/song.dart';
 import '../../providers/media_provider.dart';
-import '../../shared_widgets/song_tile.dart';
-import '../../shared_widgets/album_art_placeholder.dart';
+import '../../shared_widgets/alphabet_song_list.dart';
+import '../../shared_widgets/song_selection.dart';
+import 'playlist_cover.dart';
+
+const _kHeader = 250.0;
 
 class PlaylistDetailScreen extends ConsumerStatefulWidget {
   final Playlist playlist;
@@ -20,173 +22,258 @@ class PlaylistDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
-  List<Song> _songs = [];
+  List<Song> _songs = []; // playlist order
+  List<Song> _shown = [];
   bool _loading = true;
+  bool _az = true; // A–Z (with letter bar) or the order songs were added
+  late Playlist _playlist = widget.playlist;
 
   @override
   void initState() {
     super.initState();
+    SharedPreferences.getInstance().then((p) {
+      if (mounted) setState(() => _az = p.getBool('playlist_sort_az') ?? true);
+      _apply();
+    });
     _loadSongs();
   }
 
   Future<void> _loadSongs() async {
     final repo = ref.read(playlistRepositoryProvider);
-    final songs = await repo.getPlaylistSongs(widget.playlist.id);
-    if (mounted) setState(() { _songs = songs; _loading = false; });
+    final songs = await repo.getPlaylistSongs(_playlist.id);
+    if (!mounted) return;
+    setState(() {
+      _songs = songs;
+      _playlist = _playlist.copyWith(songIds: [for (final s in songs) s.id]);
+      _loading = false;
+    });
+    _apply();
+  }
+
+  void _apply() => setState(() => _shown = _az ? sortByTitle(_songs) : List.of(_songs));
+
+  Future<void> _remove(List<Song> songs) async {
+    final repo = ref.read(playlistRepositoryProvider);
+    for (final s in songs) {
+      await repo.removeSongFromPlaylist(_playlist.id, s.id);
+    }
+    ref.invalidate(playlistsProvider);
+    await _loadSongs();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(songs.length == 1 ? 'Removed "${songs.first.title}"' : 'Removed ${songs.length} songs'),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () async {
+          for (final s in songs) {
+            await repo.addSongToPlaylist(_playlist.id, s.id);
+          }
+          ref.invalidate(playlistsProvider);
+          _loadSongs();
+        },
+      ),
+    ));
+  }
+
+  Future<void> _rename() async {
+    final c = TextEditingController(text: _playlist.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        backgroundColor: AppColors.card,
+        title: const Text('Rename playlist'),
+        content: TextField(controller: c, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+    await ref.read(playlistRepositoryProvider).updatePlaylist(_playlist.id, name: name);
+    ref.invalidate(playlistsProvider);
+    setState(() => _playlist = _playlist.copyWith(name: name));
+  }
+
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        backgroundColor: AppColors.card,
+        title: Text('Delete "${_playlist.name}"?'),
+        content: const Text('Only the playlist is deleted, your songs stay on the phone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(d, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await ref.read(playlistRepositoryProvider).deletePlaylist(_playlist.id);
+    await resetPlaylistCover(ref, _playlist.id);
+    ref.invalidate(playlistsProvider);
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _onMenu(String v, SongSelection sel) async {
+    switch (v) {
+      case 'select':
+        sel.start();
+      case 'sort':
+        final p = await SharedPreferences.getInstance();
+        _az = !_az;
+        await p.setBool('playlist_sort_az', _az);
+        _apply();
+      case 'rename':
+        await _rename();
+      case 'cover':
+        await pickPlaylistCover(ref, _playlist.id);
+      case 'resetCover':
+        await resetPlaylistCover(ref, _playlist.id);
+      case 'delete':
+        await _delete();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      // Mini-player on pushed pages too (the main tabs' one is covered here).
-      bottomNavigationBar: const SafeArea(top: false, child: MiniPlayer()),
-      backgroundColor: AppColors.background,
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            expandedHeight: 260, pinned: true,
-            backgroundColor: AppColors.background,
-            flexibleSpace: FlexibleSpaceBar(
-              background: _buildHeader(),
-              titlePadding: const EdgeInsets.only(left: 16, bottom: 16),
-              title: Text(widget.playlist.name, style: AppTextStyles.headingMedium,
-                maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-            actions: [
-              if (_songs.isNotEmpty) ...[
-                IconButton(
-                  onPressed: () => ref.read(audioServiceProvider).playPlaylist(_songs),
-                  icon: const Icon(Icons.shuffle_rounded),
+    final sel = ref.watch(songSelectionProvider('playlist_${_playlist.id}'));
+    final audio = ref.read(audioServiceProvider);
+    final current = ref.watch(currentSongProvider).valueOrNull;
+    final hasCustomCover = ref.watch(playlistCoverProvider(_playlist.id)).valueOrNull != null;
+
+    return PopScope(
+      canPop: !sel.active,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) sel.clear();
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        bottomNavigationBar: SelectionBottomBar(selection: sel, songs: _shown, onRemove: _remove),
+        appBar: AppBar(
+          backgroundColor: AppColors.background,
+          title: Text(_playlist.name, style: AppTextStyles.headingSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+          actions: [
+            if (_songs.isNotEmpty) SelectButton(sel),
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert_rounded),
+              color: AppColors.card,
+              onSelected: (v) => _onMenu(v, sel),
+              itemBuilder: (_) => [
+                if (_songs.isNotEmpty)
+                  const PopupMenuItem(value: 'select', child: ListTile(leading: Icon(Icons.checklist_rounded), title: Text('Select songs'))),
+                PopupMenuItem(
+                  value: 'sort',
+                  child: ListTile(
+                    leading: const Icon(Icons.sort_rounded),
+                    title: Text(_az ? 'Sort: order added' : 'Sort: A–Z'),
+                  ),
                 ),
-                IconButton(
-                  onPressed: () => ref.read(audioServiceProvider).playAll(_songs),
-                  icon: const Icon(Icons.play_circle_filled_rounded),
+                const PopupMenuItem(value: 'rename', child: ListTile(leading: Icon(Icons.edit_rounded), title: Text('Rename'))),
+                const PopupMenuItem(value: 'cover', child: ListTile(leading: Icon(Icons.image_rounded), title: Text('Change cover'))),
+                if (hasCustomCover)
+                  const PopupMenuItem(
+                      value: 'resetCover', child: ListTile(leading: Icon(Icons.grid_view_rounded), title: Text('Automatic cover'))),
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: ListTile(
+                    leading: Icon(Icons.delete_rounded, color: AppColors.error),
+                    title: Text('Delete playlist', style: TextStyle(color: AppColors.error)),
+                  ),
                 ),
               ],
-              IconButton(onPressed: () {}, icon: const Icon(Icons.more_vert_rounded)),
-            ],
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Text('${_songs.length} songs', style: AppTextStyles.bodySmallSecondary),
-            ),
-          ),
-          if (_loading)
-            const SliverFillRemaining(
-              child: Center(child: CircularProgressIndicator(color: AppColors.accent)),
-            )
-          else if (_songs.isEmpty)
-            SliverFillRemaining(child: _buildEmpty())
-          else
-            SliverList(
-              delegate: SliverChildBuilderDelegate(
-                (context, index) {
-                  return SongTile(
-                    song: _songs[index], index: index, showIndex: false,
-                    onTap: () {
-                      ref.read(audioServiceProvider).playSong(
-                        _songs[index], fromList: _songs,
-                      );
-                    },
-                    onMoreTap: () => _showSongOptions(_songs[index]),
-                  );
-                },
-                childCount: _songs.length,
-              ),
-            ),
-          const SliverPadding(padding: EdgeInsets.only(bottom: 100)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter, end: Alignment.bottomCenter,
-          colors: [AppColors.accent.withOpacity(0.3), AppColors.background],
-        ),
-      ),
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const SizedBox(height: 40),
-            AlbumArtPlaceholder(
-              size: 160, title: widget.playlist.name,
-              borderRadius: BorderRadius.circular(12), icon: Icons.queue_music_rounded,
             ),
           ],
         ),
+        body: _loading
+            ? const Center(child: CircularProgressIndicator(color: AppColors.accent))
+            : _songs.isEmpty
+                ? Column(children: [SizedBox(height: _kHeader, child: _header()), Expanded(child: _empty())])
+                : AlphabetSongList(
+                    songs: _shown,
+                    letters: _az,
+                    selection: sel,
+                    currentId: current?.id,
+                    header: _header(),
+                    headerExtent: _kHeader,
+                    onRefresh: _loadSongs,
+                    onPlay: (s) => audio.playSong(s, fromList: _shown),
+                    trailing: (s) => IconButton(
+                      tooltip: 'Remove from playlist',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _remove([s]),
+                      icon: const Icon(Icons.remove_circle_outline_rounded, color: AppColors.textTertiary, size: 22),
+                    ),
+                  ),
       ),
     );
   }
 
-  Widget _buildEmpty() {
-    return Center(
+  Widget _header() {
+    final audio = ref.read(audioServiceProvider);
+    final total = _songs.fold<Duration>(Duration.zero, (a, s) => a + s.duration);
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.accent.withValues(alpha: 0.22), AppColors.background],
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.music_off_rounded, size: 64, color: AppColors.textTertiary.withOpacity(0.5)),
-          const SizedBox(height: 16),
-          Text('No Songs Yet', style: AppTextStyles.headingMedium.copyWith(color: AppColors.textSecondary)),
-          const SizedBox(height: 8),
-          Text('Add songs from your library\nto this playlist.',
-            style: AppTextStyles.bodySmallSecondary, textAlign: TextAlign.center),
+          GestureDetector(
+            onTap: () => pickPlaylistCover(ref, _playlist.id),
+            child: PlaylistCover(playlist: _playlist, size: 150, radius: 12),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '${_songs.length} songs · ${total.inHours > 0 ? '${total.inHours} h ' : ''}${total.inMinutes.remainder(60)} min',
+            style: AppTextStyles.bodySmallSecondary,
+          ),
+          const Spacer(),
+          if (_songs.isNotEmpty)
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => audio.playAll([..._shown]..shuffle()),
+                    icon: const Icon(Icons.shuffle_rounded),
+                    label: const Text('Shuffle'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.black),
+                    onPressed: () => audio.playAll(_shown),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('Play'),
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
     );
   }
 
-  void _showSongOptions(Song song) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (context) => Container(
-        decoration: const BoxDecoration(
-          color: AppColors.card,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+  Widget _empty() => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.music_off_rounded, size: 56, color: AppColors.textTertiary.withValues(alpha: 0.5)),
+            const SizedBox(height: 12),
+            Text('No songs yet', style: AppTextStyles.headingSmall.copyWith(color: AppColors.textSecondary)),
+            const SizedBox(height: 6),
+            Text('Long-press songs anywhere in your library\nand tap "Add to playlist".',
+                style: AppTextStyles.bodySmallSecondary, textAlign: TextAlign.center),
+          ],
         ),
-        child: SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(width: 40, height: 4, margin: const EdgeInsets.only(top: 12),
-                decoration: BoxDecoration(color: AppColors.textTertiary,
-                  borderRadius: BorderRadius.circular(2))),
-              ListTile(
-                leading: const Icon(Icons.play_arrow_rounded),
-                title: const Text('Play'),
-                onTap: () {
-                  ref.read(audioServiceProvider).playSong(song, fromList: _songs);
-                  Navigator.pop(context);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.playlist_add_rounded),
-                title: const Text('Add to Queue'),
-                onTap: () {
-                  ref.read(audioServiceProvider).addToQueue(song);
-                  Navigator.pop(context);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.delete_rounded, color: AppColors.error),
-                title: const Text('Remove from Playlist',
-                  style: TextStyle(color: AppColors.error)),
-                onTap: () async {
-                  Navigator.pop(context);
-                  final repo = ref.read(playlistRepositoryProvider);
-                  await repo.removeSongFromPlaylist(widget.playlist.id, song.id);
-                  _loadSongs();
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+      );
 }

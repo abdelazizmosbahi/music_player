@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/models/song.dart';
 import 'transition_fx.dart';
+
+const _nativeCh = MethodChannel('localwave/native');
 
 class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Two players that swap roles: [_player] is the one you hear; [_standby]
@@ -23,6 +26,11 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     final eq = AndroidEqualizer();
     final p = AudioPlayer(audioPipeline: AudioPipeline(androidAudioEffects: [eq]));
     _eqOf[p] = eq;
+    // Tell the phone's own sound engines (Dolby Atmos, DTS, …) about this
+    // player so their effects apply to LocalWave too.
+    p.androidAudioSessionIdStream.where((id) => id != null).distinct().listen((id) {
+      _nativeCh.invokeMethod('announceAudioSession', {'session': id}).catchError((_) => null);
+    });
     return p;
   }
 
@@ -69,8 +77,10 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Broadcast streams for reactive shuffle/repeat state.
   final StreamController<bool> _shuffleController = StreamController<bool>.broadcast();
   final StreamController<TrackRepeatMode> _repeatController = StreamController<TrackRepeatMode>.broadcast();
-  Stream<bool> get shuffleStream => _shuffleController.stream;
-  Stream<TrackRepeatMode> get repeatStream => _repeatController.stream;
+  // Start with the CURRENT value: listeners that subscribe after the modes
+  // were restored at startup (the player buttons) must not show "off".
+  Stream<bool> get shuffleStream => Rx.defer(() => _shuffleController.stream.startWith(_shuffleEnabled));
+  Stream<TrackRepeatMode> get repeatStream => Rx.defer(() => _repeatController.stream.startWith(_repeatMode));
 
   /// The player currently heard. Don't cache it: it changes after a crossfade.
   AudioPlayer get player => _player;
@@ -379,32 +389,68 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     } catch (_) {}
   }
 
-  /// Bass bands (below ~300 Hz) of a player's equalizer, in dB (0 = normal).
-  Future<void> _setLows(AudioPlayer p, double db) async {
+  // ─── Equalizer (user bands + DJ bass swap on top) ───────────
+  static const _kEqOn = 'eq_enabled';
+  static const _kEqGains = 'eq_gains';
+  static const _kEqPreset = 'eq_preset';
+  bool _eqOn = false;
+  List<double> _eqGains = const [];
+  String eqPreset = 'Custom';
+
+  bool get equalizerEnabled => _eqOn;
+  List<double> get equalizerGains => List.unmodifiable(_eqGains);
+
+  /// Bands of the phone's equalizer (null if unavailable / nothing loaded yet).
+  Future<AndroidEqualizerParameters?> equalizerParameters() async {
+    final eq = _eqOf[_player];
+    if (eq == null) return null;
+    try {
+      return await eq.parameters.timeout(const Duration(seconds: 3));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Turns the equalizer on/off and sets each band's gain (dB). Saved.
+  Future<void> setEqualizer({required bool enabled, required List<double> gains, String? preset}) async {
+    _eqOn = enabled;
+    _eqGains = List.of(gains);
+    if (preset != null) eqPreset = preset;
+    await Future.wait([_applyEq(_player), if (!_crossfading) _applyEq(_standby)]);
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kEqOn, _eqOn);
+    await p.setStringList(_kEqGains, [for (final g in _eqGains) g.toStringAsFixed(2)]);
+    await p.setString(_kEqPreset, eqPreset);
+  }
+
+  Future<void> restoreEqualizer() async {
+    final p = await SharedPreferences.getInstance();
+    _eqOn = p.getBool(_kEqOn) ?? false;
+    _eqGains = [for (final g in p.getStringList(_kEqGains) ?? const <String>[]) double.tryParse(g) ?? 0];
+    eqPreset = p.getString(_kEqPreset) ?? 'Custom';
+  }
+
+  /// Applies the user's bands, plus [lows] dB on the bass bands (< 300 Hz)
+  /// during the DJ transition.
+  Future<void> _applyEq(AudioPlayer p, {double lows = 0}) async {
     final eq = _eqOf[p];
     if (eq == null) return;
     try {
-      final params = await eq.parameters;
-      await eq.setEnabled(true);
-      for (final band in params.bands) {
-        if (band.centerFrequency < 300) {
-          await band.setGain(db.clamp(params.minDecibels, params.maxDecibels));
-        }
+      final params = await eq.parameters.timeout(const Duration(seconds: 3));
+      final bands = params.bands;
+      for (var i = 0; i < bands.length; i++) {
+        final user = _eqOn && i < _eqGains.length ? _eqGains[i] : 0.0;
+        final extra = bands[i].centerFrequency < 300 ? lows : 0.0;
+        await bands[i].setGain((user + extra).clamp(params.minDecibels, params.maxDecibels));
       }
+      await eq.setEnabled(_eqOn || lows != 0);
     } catch (_) {}
   }
 
-  Future<void> _resetEq(AudioPlayer p) async {
-    final eq = _eqOf[p];
-    if (eq == null) return;
-    try {
-      final params = await eq.parameters;
-      for (final band in params.bands) {
-        await band.setGain(0);
-      }
-      await eq.setEnabled(false);
-    } catch (_) {}
-  }
+  /// Bass bands (below ~300 Hz) of a player's equalizer, in dB (0 = normal).
+  Future<void> _setLows(AudioPlayer p, double db) => _applyEq(p, lows: db);
+
+  Future<void> _resetEq(AudioPlayer p) => _applyEq(p);
 
   /// Stops any transition/preload (user skipped / paused / changed queue).
   void _cancelCrossfade() {
@@ -777,6 +823,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       await _player.setFilePath(song.filePath);
       if (token != _loadToken) return; // a newer skip already took over
       _failures = 0;
+      if (_eqOn) unawaited(_applyEq(_player)); // audio session exists now
       // Don't await: play() only completes when playback stops.
       unawaited(_player.play());
     } on PlayerInterruptedException {

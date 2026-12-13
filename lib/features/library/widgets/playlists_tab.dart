@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../providers/media_provider.dart';
-import '../../../data/models/playlist.dart';
 import '../../playlists/playlist_detail_screen.dart';
 import '../../playlists/widgets/create_playlist_dialog.dart';
+import '../../playlists/playlist_cover.dart';
+import '../../home/song_list_screen.dart';
+import '../../../data/models/song.dart';
 
 class PlaylistsTab extends ConsumerWidget {
   const PlaylistsTab({super.key});
@@ -13,7 +15,6 @@ class PlaylistsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final playlistsAsync = ref.watch(playlistsProvider);
-    final favoriteAsync = ref.watch(favoriteSongsProvider);
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 140),
@@ -50,27 +51,18 @@ class PlaylistsTab extends ConsumerWidget {
           child: Text('Smart Playlists', style: AppTextStyles.headingSmallSecondary),
         ),
 
-        _SmartPlaylistTile(
-          title: 'Liked Songs',
-          icon: Icons.favorite_rounded,
-          color: AppColors.accent,
-          songCount: favoriteAsync.valueOrNull?.length ?? 0,
-          onTap: () {},
-        ),
-        _SmartPlaylistTile(
-          title: 'Recently Added',
-          icon: Icons.access_time_rounded,
-          color: const Color(0xFF509BF5),
-          songCount: 0,
-          onTap: () {},
-        ),
-        _SmartPlaylistTile(
-          title: 'Most Played',
-          icon: Icons.trending_up_rounded,
-          color: const Color(0xFFFF9800),
-          songCount: 0,
-          onTap: () {},
-        ),
+        // Built from the library database every time (favorites, dates,
+        // play counts), so they're always up to date and survive restarts.
+        for (final sp in _smartLists(ref))
+          _SmartPlaylistTile(
+            title: sp.title,
+            icon: sp.icon,
+            color: sp.color,
+            songCount: sp.count,
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => SongListScreen(title: sp.title, icon: sp.icon, color: sp.color, load: sp.load),
+            )),
+          ),
 
         // User Playlists
         Padding(
@@ -91,15 +83,7 @@ class PlaylistsTab extends ConsumerWidget {
               children: playlists.map((playlist) {
                 return ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-                  leading: Container(
-                    width: 56, height: 56,
-                    decoration: BoxDecoration(
-                      color: AppColors.card, borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Center(
-                      child: Icon(Icons.queue_music_rounded, color: AppColors.textTertiary, size: 28),
-                    ),
-                  ),
+                  leading: PlaylistCover(playlist: playlist, size: 56),
                   title: Text(playlist.name, style: AppTextStyles.bodyLarge,
                     maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Text('${playlist.songCount} songs',
@@ -112,6 +96,25 @@ class PlaylistsTab extends ConsumerWidget {
                         style: TextStyle(color: AppColors.error))),
                     ],
                     onSelected: (value) async {
+                      if (value == 'edit') {
+                        final c = TextEditingController(text: playlist.name);
+                        final name = await showDialog<String>(
+                          context: context,
+                          builder: (d) => AlertDialog(
+                            backgroundColor: AppColors.card,
+                            title: const Text('Rename playlist'),
+                            content: TextField(controller: c, autofocus: true),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+                              FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('Save')),
+                            ],
+                          ),
+                        );
+                        if (name != null && name.isNotEmpty) {
+                          await ref.read(playlistRepositoryProvider).updatePlaylist(playlist.id, name: name);
+                          ref.invalidate(playlistsProvider);
+                        }
+                      }
                       if (value == 'delete') {
                         final repo = ref.read(playlistRepositoryProvider);
                         await repo.deletePlaylist(playlist.id);
@@ -136,6 +139,38 @@ class PlaylistsTab extends ConsumerWidget {
       ],
     );
   }
+}
+
+class _Smart {
+  final String title;
+  final IconData icon;
+  final Color color;
+  final int count;
+  final Future<List<Song>> Function(WidgetRef) load;
+  const _Smart(this.title, this.icon, this.color, this.count, this.load);
+}
+
+List<_Smart> _smartLists(WidgetRef ref) {
+  final all = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
+  final liked = ref.watch(favoriteSongsProvider).valueOrNull;
+  final played = ref.watch(recentlyPlayedProvider).valueOrNull;
+  final recentCut = DateTime.now().subtract(const Duration(days: 30));
+  List<Song> recentlyAdded() =>
+      (all.where((s) => s.dateAdded.isAfter(recentCut)).toList()..sort((a, b) => b.dateAdded.compareTo(a.dateAdded)))
+          .take(100)
+          .toList();
+  List<Song> mostPlayed() =>
+      (all.where((s) => s.playCount > 0).toList()..sort((a, b) => b.playCount.compareTo(a.playCount))).take(100).toList();
+  return [
+    _Smart('Liked Songs', Icons.favorite_rounded, AppColors.accent, liked?.length ?? 0,
+        (r) => r.read(favoritesRepositoryProvider).getFavoriteSongs()),
+    _Smart('Recently Added', Icons.access_time_rounded, const Color(0xFF509BF5), recentlyAdded().length,
+        (_) async => recentlyAdded()),
+    _Smart('Most Played', Icons.trending_up_rounded, const Color(0xFFFF9800), mostPlayed().length,
+        (_) async => mostPlayed()),
+    _Smart('Recently Played', Icons.history_rounded, const Color(0xFF9C27B0), played?.length ?? 0,
+        (r) => r.read(mediaRepositoryProvider).getRecentlyPlayed(limit: 100)),
+  ];
 }
 
 class _SmartPlaylistTile extends StatelessWidget {

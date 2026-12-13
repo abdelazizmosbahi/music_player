@@ -13,6 +13,7 @@ import 'widgets/genres_tab.dart';
 import '../../core/back_dispatcher.dart';
 import '../../providers/media_provider.dart';
 import '../playlists/widgets/create_playlist_dialog.dart';
+import '../../shared_widgets/song_selection.dart';
 
 final libraryTabProvider = StateProvider<int>((ref) => 0);
 
@@ -52,6 +53,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       if (!mounted) return;
       _backToken = BackDispatcher.register(context, () {
         if (!_searching) return false;
+        final sel = ref.read(songSelectionProvider('library_search'));
+        if (sel.active) {
+          sel.clear();
+          return true;
+        }
         setState(() {
           _searching = false;
           _query = '';
@@ -175,7 +181,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
           // Tab Content
           Expanded(
-            child: TabBarView(
+            // Pull down at the top of any tab to rescan the phone for music.
+            child: RefreshIndicator(
+              color: AppColors.accent,
+              backgroundColor: AppColors.card,
+              notificationPredicate: (n) => n.depth == 1 && n.metrics.axis == Axis.vertical,
+              onRefresh: () => rescanLibrary(context, ref),
+              child: TabBarView(
               controller: _tabController,
               children: const [
                 SongsTab(),
@@ -185,6 +197,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 FoldersTab(),
                 GenresTab(),
               ],
+            ),
             ),
           ),
           ],

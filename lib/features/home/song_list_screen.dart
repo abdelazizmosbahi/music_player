@@ -1,12 +1,10 @@
-import '../playlists/add_to_playlist_sheet.dart';
-import '../../shared_widgets/mini_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../data/models/song.dart';
 import '../../providers/media_provider.dart';
-import '../../shared_widgets/song_tile.dart';
+import '../../shared_widgets/alphabet_song_list.dart';
 import '../../shared_widgets/song_selection.dart';
 
 /// Simple full-screen list of songs (Liked Songs, Recently Added, …).
@@ -16,12 +14,17 @@ class SongListScreen extends ConsumerStatefulWidget {
   final Color color;
   final Future<List<Song>> Function(WidgetRef ref) load;
 
+  /// Sort A–Z with the letter bar (folders, genres). Off for ranked lists
+  /// like Most Played / Recently Added, whose order matters.
+  final bool alphabetical;
+
   const SongListScreen({
     super.key,
     required this.title,
     required this.icon,
     required this.color,
     required this.load,
+    this.alphabetical = false,
   });
 
   @override
@@ -34,9 +37,12 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   @override
   void initState() {
     super.initState();
-    widget.load(ref).then((s) {
-      if (mounted) setState(() => _songs = s);
-    });
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    final s = await widget.load(ref);
+    if (mounted) setState(() => _songs = widget.alphabetical ? sortByTitle(s) : s);
   }
 
   @override
@@ -88,17 +94,13 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                     ],
                   ),
                 )
-              : ListView.builder(
-                  padding: const EdgeInsets.only(bottom: 140),
-                  itemCount: songs.length,
-                  itemBuilder: (_, i) => SongTile(
-                    song: songs[i],
-                    animate: false,
-                    leading: sel.active ? selectionTick(sel.ids.contains(songs[i].id)) : null,
-                    onLongPress: () => sel.toggle(songs[i]),
-                    isPlaying: current?.id == songs[i].id,
-                    onTap: () => sel.active ? sel.toggle(songs[i]) : audio.playSong(songs[i], fromList: songs),
-                  ),
+              : AlphabetSongList(
+                  songs: songs,
+                  letters: widget.alphabetical,
+                  selection: sel,
+                  currentId: current?.id,
+                  onRefresh: _reload,
+                  onPlay: (s) => audio.playSong(s, fromList: songs),
                 ),
     ),
     );

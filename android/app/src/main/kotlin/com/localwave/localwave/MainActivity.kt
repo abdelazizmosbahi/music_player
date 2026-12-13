@@ -363,6 +363,73 @@ class MainActivity : AudioServiceActivity() {
                         }
                     }
 
+                    // Share the audio FILE itself (WhatsApp, Bluetooth, Drive…).
+                    "shareSong" -> {
+                        val id = call.argument<String>("id")?.toLongOrNull()
+                        val path = call.argument<String>("path")
+                        val title = call.argument<String>("title") ?: "Song"
+                        fun share(uri: android.net.Uri) {
+                            val send = Intent(Intent.ACTION_SEND)
+                                .setType(contentResolver.getType(uri) ?: "audio/*")
+                                .putExtra(Intent.EXTRA_STREAM, uri)
+                                .putExtra(Intent.EXTRA_TITLE, title)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            startActivity(Intent.createChooser(send, "Share \"$title\""))
+                        }
+                        try {
+                            if (id != null) {
+                                share(android.content.ContentUris.withAppendedId(
+                                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id))
+                                result.success(true)
+                            } else if (path != null) {
+                                MediaScannerConnection.scanFile(this, arrayOf(path), null) { _, uri ->
+                                    main.post {
+                                        if (uri != null) share(uri)
+                                        result.success(uri != null)
+                                    }
+                                }
+                            } else {
+                                result.success(false)
+                            }
+                        } catch (e: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    // Opens the phone's sound-effects panel (Dolby Atmos / DTS /
+                    // the maker's own), falling back to the sound settings.
+                    "openAudioEffects" -> {
+                        val session = call.argument<Int>("session") ?: 0
+                        val panel = Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL)
+                            .putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, session)
+                            .putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                            .putExtra(android.media.audiofx.AudioEffect.EXTRA_CONTENT_TYPE,
+                                android.media.audiofx.AudioEffect.CONTENT_TYPE_MUSIC)
+                        val res = try {
+                            startActivity(panel); "panel"
+                        } catch (_: Exception) {
+                            try {
+                                startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)); "settings"
+                            } catch (_: Exception) { "none" }
+                        }
+                        result.success(res)
+                    }
+
+                    // Lets system effect engines attach to LocalWave's playback.
+                    "announceAudioSession" -> {
+                        val session = call.argument<Int>("session") ?: 0
+                        if (session != 0) {
+                            sendBroadcast(
+                                Intent(android.media.audiofx.AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION)
+                                    .putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, session)
+                                    .putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                                    .putExtra(android.media.audiofx.AudioEffect.EXTRA_CONTENT_TYPE,
+                                        android.media.audiofx.AudioEffect.CONTENT_TYPE_MUSIC)
+                            )
+                        }
+                        result.success(null)
+                    }
+
                     "sdkInt" -> result.success(Build.VERSION.SDK_INT)
 
                     else -> result.notImplemented()

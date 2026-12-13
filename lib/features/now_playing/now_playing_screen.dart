@@ -32,6 +32,8 @@ import 'song_story_overlay.dart';
 import 'up_next_card.dart';
 import '../sleep_timer/sleep_timer_screen.dart';
 import '../ringtone/ringtone_cutter_screen.dart';
+import '../equalizer/equalizer_sheet.dart';
+import '../../shared_widgets/song_details_sheet.dart';
 import '../../data/models/artist_credits.dart';
 
 // ─── Album Art + Lyrics Line (self-contained, no parent rebuild) ───
@@ -460,83 +462,18 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     ).animate().fadeIn(delay: 500.ms, duration: 300.ms);
   }
 
-  void _shareSong(Song song) {
-    final text = '${song.title} - ${song.artist}';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Share: $text'),
-        action: SnackBarAction(
-          label: 'Copy',
-          textColor: AppColors.accent,
-          onPressed: () {
-            // Copy song info to clipboard would go here
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Song info copied')),
-            );
-          },
-        ),
-      ),
-    );
+  /// Shares the audio file itself through Android's share sheet.
+  Future<void> _shareSong(Song song) async {
+    final ok = await const MethodChannel('localwave/native')
+        .invokeMethod<bool>('shareSong', {'id': song.id, 'path': song.filePath, 'title': song.title})
+        .catchError((_) => false);
+    if (ok != true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't share this file")));
+    }
   }
 
-  void _showEqualizer() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (_) => Container(
-        height: MediaQuery.of(context).size.height * 0.5,
-        decoration: const BoxDecoration(
-          color: AppColors.card,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              Container(
-                width: 40, height: 4,
-                margin: const EdgeInsets.only(top: 12, bottom: 8),
-                decoration: BoxDecoration(
-                  color: AppColors.textTertiary, borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text('Equalizer', style: AppTextStyles.headingMedium),
-              ),
-              const SizedBox(height: 16),
-              _buildEqSlider('Bass', -20, 20),
-              _buildEqSlider('Mid', -20, 20),
-              _buildEqSlider('Treble', -20, 20),
-              _buildEqSlider('Volume', 0, 100),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
-  Widget _buildEqSlider(String label, double min, double max) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-      child: Row(
-        children: [
-          SizedBox(width: 60, child: Text(label, style: AppTextStyles.bodySmallSecondary)),
-          Expanded(
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                activeTrackColor: AppColors.accent,
-                inactiveTrackColor: AppColors.textTertiary.withOpacity(0.2),
-                thumbColor: AppColors.textPrimary,
-                trackHeight: 2,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-              ),
-              child: Slider(value: 0, min: min, max: max, onChanged: (_) {}),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  void _showEqualizer() => showEqualizerSheet(context);
 
   void _showMoreOptions(Song song) {
     final audioService = ref.read(audioServiceProvider);
@@ -601,6 +538,18 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.info_outline_rounded),
+                title: const Text('Song info & file location'),
+                onTap: () {
+                  Navigator.pop(context);
+                  // Fresh copy from the library (play count, date added…).
+                  final full = (ref.read(allSongsProvider).valueOrNull ?? const <Song>[])
+                      .where((s) => s.id == song.id)
+                      .firstOrNull;
+                  showSongDetails(context, full ?? song);
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.content_cut_rounded),
                 title: const Text('Make ringtone'),
                 onTap: () {
@@ -655,6 +604,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     Padding(
                       padding: const EdgeInsets.all(16),
                       child: Text('Edit Song Info', style: AppTextStyles.headingMedium),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: SongFileLocation(song.filePath),
                     ),
                     Expanded(
                       child: SingleChildScrollView(

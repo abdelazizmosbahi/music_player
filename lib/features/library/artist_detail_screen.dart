@@ -60,6 +60,12 @@ Map<String, Map<ArtistSongFilter, int>> artistFilterCounts(List<Song> library) {
   return out;
 }
 
+/// [artistFilterCounts] for the whole library, computed once per library change.
+final artistFilterCountsProvider = Provider<Map<String, Map<ArtistSongFilter, int>>>((ref) {
+  final songs = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
+  return artistFilterCounts(songs);
+});
+
 /// Row of filter chips (All · Solo · With features · Featured on).
 class ArtistFilterChips extends ConsumerWidget {
   /// Count shown on each chip (hidden when null).

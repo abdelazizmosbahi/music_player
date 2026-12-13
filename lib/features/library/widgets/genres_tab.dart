@@ -45,6 +45,7 @@ Color genreColor(String name) {
 void openGenre(BuildContext context, Genre g) {
   Navigator.of(context).push(MaterialPageRoute<void>(
     builder: (_) => SongListScreen(
+      alphabetical: true,
       title: g.name,
       icon: Icons.category_rounded,
       color: genreColor(g.name),

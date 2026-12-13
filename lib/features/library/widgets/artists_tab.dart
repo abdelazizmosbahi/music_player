@@ -31,7 +31,7 @@ class ArtistsTab extends ConsumerWidget {
           );
         }
 
-        final counts = artistFilterCounts(library);
+        final counts = ref.watch(artistFilterCountsProvider);
         int countOf(String name, ArtistSongFilter f) => counts[name.toLowerCase()]?[f] ?? 0;
         // Only artists that have songs of the chosen kind.
         final artists = filter == ArtistSongFilter.all || library.isEmpty

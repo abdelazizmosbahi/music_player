@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +8,7 @@ import '../../../providers/media_provider.dart';
 import '../../../shared_widgets/song_tile.dart';
 import '../../playlists/add_to_playlist_sheet.dart';
 import '../../../core/back_dispatcher.dart';
+import '../../../shared_widgets/alphabet_song_list.dart' show AlphabetBar;
 
 // ─── Sorting ───────────────────────────────────────────────────
 
@@ -332,7 +332,7 @@ class _SongsTabState extends ConsumerState<SongsTab> {
                         bottom: 140,
                         child: ValueListenableBuilder<String?>(
                           valueListenable: _scrollLetter,
-                          builder: (_, scrollLetter, __) => _AlphabetBar(
+                          builder: (_, scrollLetter, __) => AlphabetBar(
                           letters: _letters,
                           active: _dragLetter ?? scrollLetter,
                           onLetter: (l) {
@@ -471,85 +471,3 @@ class _SongsTabState extends ConsumerState<SongsTab> {
   }
 }
 
-// ─── Alphabet bar ──────────────────────────────────────────────
-
-class _AlphabetBar extends StatelessWidget {
-  final List<String> letters;
-  final String? active;
-  final ValueChanged<String> onLetter;
-  final VoidCallback onEnd;
-  const _AlphabetBar({required this.letters, required this.onLetter, required this.onEnd, this.active});
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, box) {
-      final height = box.maxHeight;
-      // ALWAYS show every letter that has songs (and #). Letters shrink to fit
-      // the available height instead of being skipped.
-      final shown = letters;
-      final slot = min(30.0, height / shown.length);
-      final barHeight = slot * shown.length;
-
-      void hit(Offset p) {
-        final f = (p.dy / barHeight).clamp(0.0, 0.9999);
-        onLetter(letters[(f * letters.length).floor()]);
-      }
-
-      return Align(
-        alignment: Alignment.center,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => hit(d.localPosition),
-          onTapUp: (_) => onEnd(),
-          onTapCancel: onEnd,
-          onVerticalDragStart: (d) => hit(d.localPosition),
-          onVerticalDragUpdate: (d) => hit(d.localPosition),
-          onVerticalDragEnd: (_) => onEnd(),
-          child: Container(
-            width: 40,
-            height: barHeight,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.white.withValues(alpha: active != null ? 0.14 : 0.08),
-                  Colors.white.withValues(alpha: active != null ? 0.08 : 0.03),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Column(
-              children: [
-                for (final l in shown)
-                  SizedBox(
-                    height: barHeight / shown.length,
-                    child: Center(
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 120),
-                        width: min(28.0, slot),
-                        height: min(28.0, slot),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: l == active ? AppColors.accent : Colors.transparent,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Text(
-                          l,
-                          style: TextStyle(
-                            fontSize: (slot * 0.66).clamp(8.0, 17.0),
-                            fontWeight: FontWeight.w800,
-                            color: l == active ? Colors.black : AppColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      );
-    });
-  }
-}

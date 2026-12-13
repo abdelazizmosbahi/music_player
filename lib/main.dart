@@ -91,6 +91,7 @@ Future<void> _initAudioService() async {
     } catch (_) {}
 
     await audioHandler.restoreModes(); // shuffle / repeat as you left them
+    await audioHandler.restoreEqualizer();
     audioService = AudioPlayerService(audioHandler);
     _container.read(audioServiceReadyProvider.notifier).setReady(audioService);
 

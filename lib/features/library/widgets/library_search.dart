@@ -11,7 +11,7 @@ import '../../../shared_widgets/album_art_display.dart';
 import '../../../shared_widgets/artist_avatar.dart';
 import '../../../shared_widgets/song_tile.dart';
 import '../../home/song_list_screen.dart';
-import '../../playlists/add_to_playlist_sheet.dart';
+import '../../../shared_widgets/song_selection.dart';
 import '../../playlists/playlist_detail_screen.dart';
 import '../album_detail_screen.dart';
 import '../artist_detail_screen.dart';
@@ -73,8 +73,24 @@ class LibrarySearchResults extends ConsumerWidget {
           child: Text('$t · $n', style: AppTextStyles.headingSmall),
         );
 
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 140),
+    // Multi-select: long-press songs or whole albums, then play / queue /
+    // add them all to a playlist (quick playlist) from the bar at the bottom.
+    final sel = ref.watch(songSelectionProvider('library_search'));
+    final pool = <Song>[...songs, for (final a in albums) ...a.songs];
+    final selecting = sel.active;
+    bool albumPicked(Album a) => a.songs.isNotEmpty && a.songs.every((s) => sel.ids.contains(s.id));
+    void toggleAlbum(Album a) {
+      final all = albumPicked(a);
+      for (final s in a.songs) {
+        if (all == sel.ids.contains(s.id)) sel.toggle(s);
+      }
+      if (sel.ids.isEmpty) sel.start();
+    }
+
+    return Stack(
+      children: [
+        ListView(
+      padding: const EdgeInsets.only(bottom: 160),
       children: [
         if (artists.isNotEmpty) ...[
           title('Artists', artists.length),
@@ -106,6 +122,9 @@ class LibrarySearchResults extends ConsumerWidget {
           title('Albums', albums.length),
           for (final a in albums)
             ListTile(
+              tileColor: albumPicked(a) ? AppColors.accent.withValues(alpha: 0.12) : null,
+              onLongPress: () => toggleAlbum(a),
+              trailing: selecting ? selectionTick(albumPicked(a)) : null,
               leading: AlbumArtDisplay(
                 songId: a.songs.isNotEmpty ? int.tryParse(a.songs.first.id) : null,
                 title: a.title,
@@ -115,9 +134,11 @@ class LibrarySearchResults extends ConsumerWidget {
               ),
               title: Text(a.title, maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text('${a.artist} · ${a.songCount} songs', style: AppTextStyles.bodySmallSecondary),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => AlbumDetailScreen(album: a)),
-              ),
+              onTap: () => selecting
+                  ? toggleAlbum(a)
+                  : Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => AlbumDetailScreen(album: a)),
+                    ),
             ),
         ],
         if (playlists.isNotEmpty) ...[
@@ -165,6 +186,7 @@ class LibrarySearchResults extends ConsumerWidget {
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => SongListScreen(
                   title: f.name,
+                  alphabetical: true,
                   icon: Icons.folder_rounded,
                   color: AppColors.accent,
                   load: (_) async => f.allSongs,
@@ -175,12 +197,37 @@ class LibrarySearchResults extends ConsumerWidget {
         if (songs.isNotEmpty) ...[
           title('Songs', songs.length),
           for (final s in songs)
-            SongTile(
-              song: s,
-              onTap: () => ref.read(audioServiceProvider).playSong(s, fromList: songs),
-              onLongPress: () => showAddToPlaylistSheet(context, ref, [s]),
+            ColoredBox(
+              color: sel.ids.contains(s.id) ? AppColors.accent.withValues(alpha: 0.12) : Colors.transparent,
+              child: SongTile(
+                song: s,
+                leading: selecting ? selectionTick(sel.ids.contains(s.id)) : null,
+                onTap: () => selecting ? sel.toggle(s) : ref.read(audioServiceProvider).playSong(s, fromList: songs),
+                onLongPress: () => sel.toggle(s),
+              ),
             ),
         ],
+      ],
+        ),
+        if (selecting)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 80, // above the app's mini player / navigation
+            child: SelectionBottomBar(selection: sel, songs: pool),
+          ),
+        if (!selecting && (songs.isNotEmpty || albums.isNotEmpty))
+          Positioned(
+            right: 16,
+            bottom: 150,
+            child: FloatingActionButton.small(
+              heroTag: 'search_select',
+              tooltip: 'Select songs',
+              backgroundColor: AppColors.card,
+              onPressed: sel.start,
+              child: const Icon(Icons.checklist_rounded, color: AppColors.accent),
+            ),
+          ),
       ],
     );
   }

@@ -73,7 +73,11 @@ class SelectButton extends StatelessWidget {
 class SelectionBottomBar extends ConsumerWidget {
   final SongSelection selection;
   final List<Song> songs;
-  const SelectionBottomBar({super.key, required this.selection, required this.songs});
+
+  /// Shown only inside a playlist: removes the picked songs from it
+  /// (the files themselves are never deleted).
+  final Future<void> Function(List<Song> picked)? onRemove;
+  const SelectionBottomBar({super.key, required this.selection, required this.songs, this.onRemove});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -134,6 +138,17 @@ class SelectionBottomBar extends ConsumerWidget {
                     },
               icon: const Icon(Icons.playlist_add_rounded, color: AppColors.accent),
             ),
+            if (onRemove != null)
+              IconButton(
+                tooltip: 'Remove from playlist',
+                onPressed: none
+                    ? null
+                    : () async {
+                        await onRemove!(picked);
+                        selection.clear();
+                      },
+                icon: const Icon(Icons.playlist_remove_rounded, color: AppColors.error),
+              ),
           ],
         ),
       ),
