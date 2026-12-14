@@ -1,14 +1,13 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:just_audio/just_audio.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/duration_formatter.dart';
-import '../../providers/media_provider.dart';
 import '../../services/downloads/download_manager.dart';
 import '../../services/downloads/free_music_sources.dart';
 import 'downloads_screen.dart' show showDownloadSettings;
+import 'song_preview.dart';
 
 /// An album / concert: preview songs and download one, several or all.
 class ReleaseScreen extends ConsumerStatefulWidget {
@@ -22,22 +21,17 @@ class ReleaseScreen extends ConsumerStatefulWidget {
 class _ReleaseScreenState extends ConsumerState<ReleaseScreen> {
   ReleaseDetail? _detail;
   String? _error;
-  final _preview = AudioPlayer();
-  int? _previewing;
   final Set<int> _queued = {};
 
   @override
   void initState() {
     super.initState();
     _load();
-    _preview.playerStateStream.listen((s) {
-      if (s.processingState == ProcessingState.completed && mounted) setState(() => _previewing = null);
-    });
   }
 
   @override
   void dispose() {
-    _preview.dispose();
+    SongPreview.instance.stop();
     super.dispose();
   }
 
@@ -55,25 +49,11 @@ class _ReleaseScreenState extends ConsumerState<ReleaseScreen> {
     }
   }
 
-  Future<void> _togglePreview(int i, ReleaseTrack t) async {
-    if (_previewing == i) {
-      await _preview.stop();
-      setState(() => _previewing = null);
-      return;
-    }
-    final f = t.previewFile;
-    if (f == null) return;
-    setState(() => _previewing = i);
-    final main = ref.read(audioServiceProvider);
-    if (main.isPlaying) await main.pause(); // don't play two songs at once
-    try {
-      await _preview.setUrl(fileUrl(widget.release.id, f.name));
-      await _preview.play();
-    } catch (_) {
-      if (mounted) {
-        setState(() => _previewing = null);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't play the preview")));
-      }
+  Future<void> _togglePreview(ReleaseTrack t) async {
+    final url = SongPreview.urlFor(widget.release.id, t);
+    if (url == null) return;
+    if (!await SongPreview.instance.toggle(url) && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't play the preview")));
     }
   }
 
@@ -207,14 +187,8 @@ class _ReleaseScreenState extends ConsumerState<ReleaseScreen> {
       if (t.length > Duration.zero) DurationFormatter.format(t.length),
       if (best != null) best.lossless ? best.ext.toUpperCase() : '${best.ext.toUpperCase()} ${best.kbps > 0 ? '${best.kbps} kbps' : ''}'.trim(),
     ].join(' · ');
-    final playing = _previewing == i;
     return ListTile(
-      leading: IconButton(
-        tooltip: playing ? 'Stop preview' : 'Preview',
-        icon: Icon(playing ? Icons.stop_circle_rounded : Icons.play_circle_rounded,
-            color: AppColors.accent, size: 34),
-        onPressed: () => _togglePreview(i, t),
-      ),
+      leading: PreviewButton(url: SongPreview.urlFor(widget.release.id, t), onPressed: () => _togglePreview(t)),
       title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
         [if (t.artist != widget.release.artist && t.artist.isNotEmpty) t.artist, info].where((s) => s.isNotEmpty).join(' · '),
@@ -232,6 +206,28 @@ class _ReleaseScreenState extends ConsumerState<ReleaseScreen> {
               icon: const Icon(Icons.download_rounded),
               onPressed: () => _download([i]),
             ),
+    );
+  }
+}
+
+/// Play/stop button that follows the shared preview player.
+class PreviewButton extends StatelessWidget {
+  final String? url;
+  final VoidCallback onPressed;
+  const PreviewButton({super.key, required this.url, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<String?>(
+      valueListenable: SongPreview.instance.playing,
+      builder: (_, now, __) {
+        final on = url != null && now == url;
+        return IconButton(
+          tooltip: on ? 'Stop preview' : 'Preview',
+          icon: Icon(on ? Icons.stop_circle_rounded : Icons.play_circle_rounded, color: AppColors.accent, size: 34),
+          onPressed: url == null ? null : onPressed,
+        );
+      },
     );
   }
 }

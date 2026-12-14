@@ -27,6 +27,23 @@ enum MusicSource {
   const MusicSource(this.label, this.description, this.filter);
 }
 
+/// What a search looks for.
+enum SearchMode {
+  all('All'),
+  songs('Songs'),
+  albums('Albums');
+
+  final String label;
+  const SearchMode(this.label);
+}
+
+/// A song found by a song search, with the album it belongs to.
+class SongHit {
+  final ReleaseDetail release;
+  final ReleaseTrack track;
+  const SongHit(this.release, this.track);
+}
+
 /// How downloaded songs are saved.
 enum DownloadFormat {
   original('Best quality (original)', 'FLAC/WAV when available, otherwise the best MP3', null),
@@ -170,8 +187,132 @@ class FreeMusicCatalog {
 
   static const _audioExt = {'mp3', 'flac', 'ogg', 'wav', 'm4a', 'aif', 'aiff', 'opus'};
 
+  static final Map<String, ReleaseDetail> _loaded = {};
+
+  static String _norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\u00c0-\u024f\u0600-\u06ff]+'), ' ').trim();
+
+  /// Songs matching [query]: opens the best matching albums and keeps the
+  /// songs whose title (or artist) contains every word searched.
+  static Future<List<SongHit>> searchSongs(MusicSource source, String query, {List<Release>? releases}) async {
+    final words = _norm(query).split(' ').where((w) => w.isNotEmpty).toList();
+    if (words.isEmpty) return [];
+    // FMA's own site searches song titles; the files come from its mirror.
+    final fmaHits = source == MusicSource.fma
+        ? await _fmaSongs(query).catchError((Object _) => <SongHit>[])
+        : const <SongHit>[];
+    final list = (releases ?? await search(source, query)).take(14).toList();
+    final details = <ReleaseDetail>[];
+    // A few at a time, so a slow album doesn't hold up the rest.
+    for (var i = 0; i < list.length; i += 5) {
+      final batch = await Future.wait(list.skip(i).take(5).map((r) =>
+          load(r).timeout(const Duration(seconds: 15)).then<ReleaseDetail?>((d) => d, onError: (Object _) => null)));
+      details.addAll(batch.whereType<ReleaseDetail>());
+    }
+    bool hasAll(String text) {
+      final t = ' ${_norm(text)} ';
+      return words.every((w) => t.contains(' $w') );
+    }
+
+    final byTitle = <SongHit>[], byArtist = <SongHit>[];
+    final seen = <String>{};
+    for (final d in details) {
+      for (final t in d.tracks) {
+        final key = '${_norm(t.artist)}|${_norm(t.title)}';
+        if (hasAll(t.title)) {
+          if (seen.add(key)) byTitle.add(SongHit(d, t));
+        } else if (hasAll('${t.title} ${t.artist}') || hasAll(t.artist) || hasAll(d.release.artist)) {
+          if (seen.add(key)) byArtist.add(SongHit(d, t));
+        }
+      }
+    }
+    for (final h in fmaHits) {
+      seen.add('${_norm(h.track.artist)}|${_norm(h.track.title)}');
+    }
+    byTitle.removeWhere((h) => fmaHits.any((f) => identical(f.track, h.track)));
+    return [...fmaHits, ...byTitle, ...byArtist].take(80).toList();
+  }
+
+  static Future<String> _getText(Uri uri) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 10)
+      ..userAgent = 'Mozilla/5.0 (Linux; Android 13) LocalWave';
+    try {
+      final res = await (await client.getUrl(uri)).close().timeout(const Duration(seconds: 20));
+      if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
+      return await res.transform(utf8.decoder).join();
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Song search on freemusicarchive.org, matched to the albums on its
+  /// Internet Archive mirror (downloadable without an FMA account).
+  static Future<List<SongHit>> _fmaSongs(String query) async {
+    final html = await _getText(Uri.https('freemusicarchive.org', '/search', {'quicksearch': query}));
+    final found = <({String title, String artist, String album})>[];
+    for (final m in RegExp(r"data-track-info='([^']*)'").allMatches(html)) {
+      try {
+        final j = jsonDecode(m.group(1)!.replaceAll('&quot;', '"').replaceAll('&amp;', '&')) as Map<String, dynamic>;
+        final url = Uri.parse(j['url'] as String? ?? '');
+        final seg = url.pathSegments.where((x) => x.isNotEmpty).toList(); // music/Artist/Album/Track
+        final album = seg.length >= 4 ? Uri.decodeComponent(seg[2]).replaceAll('_', ' ') : '';
+        found.add((title: _str(j['title']), artist: _str(j['artistName']), album: album));
+      } catch (_) {}
+    }
+    final hits = <SongHit>[];
+    final byAlbum = <String, List<({String title, String artist, String album})>>{};
+    for (final f in found) {
+      if (f.album.isEmpty) continue;
+      byAlbum.putIfAbsent('${f.artist}|${f.album}', () => []).add(f);
+    }
+    Future<void> resolve(List<({String title, String artist, String album})> songs) async {
+      final first = songs.first;
+      String q(String s) => s.replaceAll(RegExp(r'[():"\[\]]'), ' ').trim();
+      final body = await _get(Uri.https('archive.org', '/advancedsearch.php', {
+        'q': 'collection:freemusicarchive AND title:(${q(first.album)}) AND creator:(${q(first.artist)})',
+        'fl[]': ['identifier', 'title', 'creator', 'year', 'date', 'licenseurl'],
+        'rows': '1',
+        'output': 'json',
+      })) as Map<String, dynamic>;
+      final docs = (body['response'] as Map<String, dynamic>?)?['docs'] as List? ?? const [];
+      if (docs.isEmpty) return;
+      final d = docs.first as Map<String, dynamic>;
+      final detail = await load(Release(
+        id: _str(d['identifier']),
+        title: _str(d['title']),
+        artist: _str(d['creator']),
+        year: _str(d['year']).isNotEmpty ? _str(d['year']) : _str(d['date']).split('-').first,
+        license: _str(d['licenseurl']),
+      ));
+      for (final s in songs) {
+        final want = _norm(s.title);
+        final t = detail.tracks.where((t) => _norm(t.title) == want).firstOrNull ??
+            detail.tracks.where((t) => _norm(t.title).contains(want) || want.contains(_norm(t.title))).firstOrNull;
+        if (t != null) hits.add(SongHit(detail, t));
+      }
+    }
+
+    final groups = byAlbum.values.take(15).toList();
+    for (var i = 0; i < groups.length; i += 5) {
+      await Future.wait(groups.skip(i).take(5).map((g) => resolve(g).timeout(const Duration(seconds: 15)).catchError((Object _) {})));
+    }
+    // Keep FMA's order (its best matches first).
+    final order = {for (var i = 0; i < found.length; i++) _norm('${found[i].artist}|${found[i].title}'): i};
+    hits.sort((a, b) => (order[_norm('${a.track.artist}|${a.track.title}')] ?? 999)
+        .compareTo(order[_norm('${b.track.artist}|${b.track.title}')] ?? 999));
+    return hits;
+  }
+
   /// The songs of a release with all their file versions.
   static Future<ReleaseDetail> load(Release r) async {
+    final cached = _loaded[r.id];
+    if (cached != null) return cached;
+    final d = await _load(r);
+    if (_loaded.length > 60) _loaded.remove(_loaded.keys.first);
+    return _loaded[r.id] = d;
+  }
+
+  static Future<ReleaseDetail> _load(Release r) async {
     final body = await _get(Uri.https('archive.org', '/metadata/${r.id}')) as Map<String, dynamic>;
     final meta = body['metadata'] as Map<String, dynamic>? ?? const {};
     final files = (body['files'] as List? ?? const []).cast<Map<String, dynamic>>();

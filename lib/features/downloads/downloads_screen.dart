@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +10,8 @@ import '../../services/downloads/download_manager.dart';
 import '../../services/downloads/free_music_sources.dart';
 import '../../shared_widgets/song_file_section.dart' show openSongFolder;
 import 'release_screen.dart';
+import 'song_preview.dart';
+import '../../core/utils/duration_formatter.dart';
 
 String prettyFolder(String p) => p.replaceFirst('/storage/emulated/0', 'Internal storage');
 
@@ -25,9 +28,13 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> with SingleTi
   late final TabController _tabs = TabController(length: 2, vsync: this);
   final _query = TextEditingController();
   MusicSource _source = MusicSource.archive;
+  SearchMode _mode = SearchMode.all;
   List<Release>? _results;
-  bool _loading = false;
+  List<SongHit>? _songs;
+  bool _loading = false; // albums
+  bool _songsLoading = false;
   String? _error;
+  int _searchId = 0;
 
   @override
   void initState() {
@@ -39,6 +46,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> with SingleTi
 
   @override
   void dispose() {
+    SongPreview.instance.stop();
     _tabs.dispose();
     _query.dispose();
     super.dispose();
@@ -49,22 +57,78 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> with SingleTi
     if (q.isEmpty) return;
     FocusScope.of(context).unfocus();
     _tabs.animateTo(0);
+    final id = ++_searchId;
+    final mode = _mode, source = _source;
     setState(() {
       _loading = true;
+      _songsLoading = mode != SearchMode.albums;
       _error = null;
+      _results = null;
+      _songs = null;
     });
+    String fail(Object e) => e is SocketException || e is HttpException || e is TimeoutException
+        ? "Couldn't reach ${source.label}. Check your connection and try again."
+        : 'Search failed: $e';
     try {
-      final r = await FreeMusicCatalog.search(_source, q);
-      if (mounted) setState(() => _results = r);
-    } catch (e) {
-      if (mounted) {
-        setState(() => _error = e is SocketException || e is HttpException
-            ? "Couldn't reach ${_source.label}. Check your connection and try again."
-            : 'Search failed: $e');
+      final albums = await FreeMusicCatalog.search(source, q);
+      if (!mounted || id != _searchId) return;
+      setState(() {
+        _results = albums;
+        _loading = false;
+      });
+      if (mode != SearchMode.albums) {
+        final songs = await FreeMusicCatalog.searchSongs(source, q, releases: albums);
+        if (mounted && id == _searchId) setState(() => _songs = songs);
       }
+    } catch (e) {
+      if (mounted && id == _searchId) setState(() => _error = fail(e));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && id == _searchId) {
+        setState(() {
+          _loading = false;
+          _songsLoading = false;
+        });
+      }
     }
+  }
+
+  void _setMode(SearchMode m) {
+    if (m == _mode) return;
+    final needSongs = m != SearchMode.albums && _songs == null && _results != null;
+    setState(() => _mode = m);
+    if (needSongs) _search();
+  }
+
+  Future<void> _pickSource() async {
+    final picked = await showModalBottomSheet<MusicSource>(
+      context: context,
+      backgroundColor: AppColors.card,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text('Search in', style: AppTextStyles.headingSmall),
+            ),
+            for (final src in MusicSource.values)
+              ListTile(
+                leading: Icon(src == _source ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                    color: AppColors.accent),
+                title: Text(src.label),
+                subtitle: Text(src.description, style: AppTextStyles.bodySmallSecondary),
+                onTap: () => Navigator.pop(ctx, src),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || picked == _source) return;
+    setState(() => _source = picked);
+    DownloadManager.instance.setSource(picked);
+    if (_query.text.trim().isNotEmpty) _search();
   }
 
   Future<void> _pasteLink() async {
@@ -147,39 +211,20 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> with SingleTi
   }
 
   Widget _searchTab() {
-    final results = _results;
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<MusicSource>(
-              segments: [
-                for (final s in MusicSource.values) ButtonSegment(value: s, label: Text(s.label)),
-              ],
-              selected: {_source},
-              showSelectedIcon: false,
-              onSelectionChanged: (v) {
-                setState(() => _source = v.first);
-                DownloadManager.instance.setSource(v.first);
-                if (_query.text.trim().isNotEmpty) _search();
-              },
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-          child: Text(_source.description, style: AppTextStyles.bodySmallSecondary, textAlign: TextAlign.center),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
           child: TextField(
             controller: _query,
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => _search(),
             decoration: InputDecoration(
-              hintText: 'Search artists, albums, genres…',
+              hintText: _mode == SearchMode.songs
+                  ? 'Search songs…'
+                  : _mode == SearchMode.albums
+                      ? 'Search albums, artists, genres…'
+                      : 'Search songs, albums, artists…',
               filled: true,
               fillColor: AppColors.surface,
               prefixIcon: const Icon(Icons.search_rounded),
@@ -188,24 +233,106 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> with SingleTi
             ),
           ),
         ),
-        Expanded(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator(color: AppColors.accent))
-              : _error != null
-                  ? _message(Icons.wifi_off_rounded, _error!)
-                  : results == null
-                      ? _message(Icons.library_music_rounded,
-                          'Search free and legal music: albums, EPs and live concerts that artists share for free.')
-                      : results.isEmpty
-                          ? _message(Icons.search_off_rounded, 'Nothing found. Try other words (artist, genre…).')
-                          : ListView.builder(
-                              padding: const EdgeInsets.only(bottom: 100),
-                              itemCount: results.length,
-                              itemBuilder: (_, i) => _ReleaseTile(release: results[i]),
-                            ),
+        SizedBox(
+          height: 44,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              ActionChip(
+                avatar: const Icon(Icons.public_rounded, size: 18, color: AppColors.accent),
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [Text(_source.label), const Icon(Icons.arrow_drop_down_rounded, size: 20)],
+                ),
+                onPressed: _pickSource,
+              ),
+              const SizedBox(width: 8),
+              Container(width: 1, margin: const EdgeInsets.symmetric(vertical: 10), color: AppColors.textTertiary),
+              const SizedBox(width: 8),
+              for (final m in SearchMode.values) ...[
+                ChoiceChip(
+                  label: Text(m.label),
+                  selected: _mode == m,
+                  showCheckmark: false,
+                  selectedColor: AppColors.accent,
+                  labelStyle: TextStyle(color: _mode == m ? Colors.black : null, fontWeight: FontWeight.w600),
+                  onSelected: (_) => _setMode(m),
+                ),
+                const SizedBox(width: 6),
+              ],
+            ],
+          ),
         ),
+        Expanded(child: _resultsView()),
       ],
     );
+  }
+
+  Widget _resultsView() {
+    if (_error != null) return _message(Icons.wifi_off_rounded, _error!);
+    final albums = _results;
+    if (albums == null && !_loading) {
+      return _message(Icons.library_music_rounded,
+          'Search free and legal music from ${_source.label}: songs, albums, EPs and live concerts that artists share for free.');
+    }
+    if (_loading) return const Center(child: CircularProgressIndicator(color: AppColors.accent));
+    final songs = _songs ?? const <SongHit>[];
+    final showSongs = _mode != SearchMode.albums;
+    final showAlbums = _mode != SearchMode.songs;
+    final songsShown = _mode == SearchMode.all ? songs.take(5).toList() : songs;
+
+    Widget header(String t, {Widget? trailing}) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 8, 4),
+          child: Row(
+            children: [
+              Expanded(child: Text(t, style: AppTextStyles.headingSmall)),
+              if (trailing != null) trailing,
+            ],
+          ),
+        );
+
+    final children = <Widget>[
+      if (showSongs) ...[
+        if (_mode == SearchMode.all)
+          header('Songs',
+              trailing: songs.length > 5
+                  ? TextButton(onPressed: () => _setMode(SearchMode.songs), child: Text('See all ${songs.length}'))
+                  : null),
+        if (_songsLoading)
+          const Padding(
+            padding: EdgeInsets.all(20),
+            child: Center(
+              child: Column(
+                children: [
+                  CircularProgressIndicator(color: AppColors.accent),
+                  SizedBox(height: 8),
+                  Text('Looking inside albums for songs…'),
+                ],
+              ),
+            ),
+          )
+        else if (songs.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Text('No song titles match. Try the Albums filter, or other words.',
+                style: AppTextStyles.bodySmallSecondary),
+          )
+        else
+          for (final h in songsShown) _SongHitTile(hit: h),
+      ],
+      if (showAlbums) ...[
+        if (_mode == SearchMode.all) header('Albums'),
+        if (albums!.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Text('No albums found.', style: AppTextStyles.bodySmallSecondary),
+          )
+        else
+          for (final r in albums) _ReleaseTile(release: r),
+      ],
+    ];
+    return ListView(padding: const EdgeInsets.only(bottom: 100), children: children);
   }
 
   Widget _message(IconData icon, String text) => Center(
@@ -256,6 +383,76 @@ class _ReleaseTile extends StatelessWidget {
       ),
       trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textTertiary),
       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReleaseScreen(release: r))),
+    );
+  }
+}
+
+class _SongHitTile extends StatefulWidget {
+  final SongHit hit;
+  const _SongHitTile({required this.hit});
+
+  @override
+  State<_SongHitTile> createState() => _SongHitTileState();
+}
+
+class _SongHitTileState extends State<_SongHitTile> {
+  bool _queued = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final h = widget.hit;
+    final t = h.track;
+    final url = SongPreview.urlFor(h.release.release.id, t);
+    final best = t.fileFor(DownloadFormat.original);
+    return ListTile(
+      contentPadding: const EdgeInsets.only(left: 8, right: 8),
+      leading: Stack(
+        alignment: Alignment.center,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Image.network(h.release.release.coverUrl, width: 48, height: 48, fit: BoxFit.cover,
+                color: Colors.black38, colorBlendMode: BlendMode.darken,
+                errorBuilder: (_, __, ___) => Container(width: 48, height: 48, color: AppColors.surface)),
+          ),
+          PreviewButton(
+            url: url,
+            onPressed: () async {
+              if (url != null && !await SongPreview.instance.toggle(url) && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't play the preview")));
+              }
+            },
+          ),
+        ],
+      ),
+      title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        [
+          t.artist,
+          h.release.album,
+          if (t.length > Duration.zero) DurationFormatter.format(t.length),
+          if (best != null) best.lossless ? best.ext.toUpperCase() : (best.kbps > 0 ? '${best.kbps} kbps' : ''),
+        ].where((x) => x.isNotEmpty).join(' · '),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: AppTextStyles.bodySmallSecondary,
+      ),
+      onTap: () => Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => ReleaseScreen(release: h.release.release))),
+      trailing: _queued
+          ? const Padding(padding: EdgeInsets.all(12), child: Icon(Icons.download_done_rounded, color: AppColors.accent))
+          : IconButton(
+              tooltip: 'Download',
+              icon: const Icon(Icons.download_rounded),
+              onPressed: () async {
+                await DownloadManager.instance.addTracks(h.release, [t]);
+                setState(() => _queued = true);
+                final fmt = await DownloadManager.instance.format();
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text('Downloading "${t.title}" · ${fmt.label}')));
+              },
+            ),
     );
   }
 }
