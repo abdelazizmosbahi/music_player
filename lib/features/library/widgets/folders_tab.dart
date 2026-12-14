@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../services/app_features.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -108,6 +109,7 @@ class _FoldersTabState extends ConsumerState<FoldersTab> {
   Widget build(BuildContext context) {
     final treeAsync = ref.watch(folderTreeProvider);
     final sel = ref.watch(songSelectionProvider('tab_folders'));
+    final tapSelects = ref.watch(featureProvider(Feature.folderTapSelects));
     final library = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
     return treeAsync.when(
       data: (root) {
@@ -178,11 +180,24 @@ class _FoldersTabState extends ConsumerState<FoldersTab> {
                           style: AppTextStyles.bodySmallSecondary,
                         ),
                         trailing: sel.active
-                            ? selectionTick(sel.groupPicked(f.allSongs))
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  selectionTick(sel.groupPicked(f.allSongs)),
+                                  if (tapSelects)
+                                    IconButton(
+                                      tooltip: 'Open folder',
+                                      icon: const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
+                                      onPressed: () => setState(() => _stack.add(f)),
+                                    ),
+                                ],
+                              )
                             : const Icon(Icons.chevron_right_rounded, color: AppColors.textTertiary),
-                        // While selecting, tapping still opens the folder (to pick inside it);
-                        // the tick selects the whole folder.
-                        onTap: () => setState(() => _stack.add(f)),
+                        // While selecting: tapping selects the folder (Settings → Features
+                        // can switch back to "tap opens"); the arrow still opens it.
+                        onTap: () => sel.active && tapSelects
+                            ? sel.toggleGroup(f.allSongs)
+                            : setState(() => _stack.add(f)),
                         onLongPress: () => sel.toggleGroup(f.allSongs),
                       ),
                     if (songs.isNotEmpty && folders.isNotEmpty)

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'app_features.dart';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -210,21 +211,16 @@ class SongInfoLookup {
   }
 
   // ── When to offer the fix ──────────────────────────────────
-  static const _offerKey = 'offer_fix_song_info';
   static const _skipKey = 'fix_info_never_ask';
   static final Set<String> _askedThisSession = {};
 
-  static Future<bool> offerEnabled() async =>
-      (await SharedPreferences.getInstance()).getBool(_offerKey) ?? true;
-
-  static Future<void> setOfferEnabled(bool v) async =>
-      (await SharedPreferences.getInstance()).setBool(_offerKey, v);
+  static Future<void> setOfferEnabled(bool v) => AppFeatures.instance.set(Feature.fixSongInfo, v);
 
   /// Whether to pop up "Fix song info?" for this song now.
   static Future<bool> shouldOffer(Song song) async {
     if (song.id.isEmpty || _askedThisSession.contains(song.id) || !needsFix(song)) return false;
     final p = await SharedPreferences.getInstance();
-    if (!(p.getBool(_offerKey) ?? true)) return false;
+    if (!AppFeatures.isOn(Feature.fixSongInfo)) return false;
     return !(p.getStringList(_skipKey) ?? const []).contains(song.id);
   }
 

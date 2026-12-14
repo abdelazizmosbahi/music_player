@@ -1,4 +1,6 @@
 import '../playlists/add_to_playlist_sheet.dart';
+import '../../services/app_features.dart';
+import '../downloads/downloads_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -116,13 +118,27 @@ class _HomeContent extends ConsumerWidget {
                         ).animate().fadeIn(delay: 100.ms, duration: 300.ms),
                       ],
                     ),
-                    IconButton(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                        );
-                      },
-                      icon: const Icon(Icons.settings_rounded, size: 24),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Downloads',
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(builder: (_) => const DownloadsScreen()),
+                            );
+                          },
+                          icon: const Icon(Icons.download_rounded, size: 26),
+                        ),
+                        IconButton(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                            );
+                          },
+                          icon: const Icon(Icons.settings_rounded, size: 24),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -130,6 +146,7 @@ class _HomeContent extends ConsumerWidget {
             ),
 
             // Recently Played Section
+            if (ref.watch(featureProvider(Feature.homeRecent))) ...[
             const SliverToBoxAdapter(
               child: _SectionHeader(title: 'Recently Played'),
             ),
@@ -145,8 +162,10 @@ class _HomeContent extends ConsumerWidget {
                 ),
               ),
             ),
+            ],
 
             // Quick Actions Grid
+            if (ref.watch(featureProvider(Feature.homeQuickAccess))) ...[
             const SliverToBoxAdapter(
               child: _SectionHeader(title: 'Quick Access'),
             ),
@@ -156,6 +175,7 @@ class _HomeContent extends ConsumerWidget {
                 child: _QuickActionsGrid(),
               ),
             ),
+            ],
 
             // All Songs Section
             const SliverToBoxAdapter(

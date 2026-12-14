@@ -1,4 +1,5 @@
 import '../../shared_widgets/marquee_text.dart';
+import '../../services/app_features.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/duration_formatter.dart';
 import '../../shared_widgets/album_art_display.dart';
 import '../../data/models/lyric_line.dart';
+import '../../data/models/lyrics_data.dart';
 import '../../services/lyrics_service.dart';
 import '../lyrics/lyrics_editor_screen.dart';
 import '../../providers/media_provider.dart';
@@ -57,8 +59,10 @@ class _AlbumArtWithLyricsState extends ConsumerState<_AlbumArtWithLyrics> {
 
   @override
   Widget build(BuildContext context) {
-    final lyricsAsync = ref.watch(currentSongLyricsProvider);
-    final videoId = ref.watch(musicVideoIdProvider(widget.song)).valueOrNull;
+    final lyricsOn = ref.watch(featureProvider(Feature.lyrics));
+    final videosOn = ref.watch(featureProvider(Feature.musicVideos));
+    final lyricsAsync = lyricsOn ? ref.watch(currentSongLyricsProvider) : const AsyncValue<LyricsData>.data(LyricsData.empty);
+    final videoId = videosOn ? ref.watch(musicVideoIdProvider(widget.song)).valueOrNull : null;
     final showVideo = videoId != null && (ref.watch(musicVideoChoiceProvider(widget.song.id)) ?? false);
 
     return Column(
@@ -85,23 +89,25 @@ class _AlbumArtWithLyricsState extends ConsumerState<_AlbumArtWithLyrics> {
                     tag: 'album_art_${widget.song.id}',
                     child: PlayerArtwork(song: widget.song, size: widget.artSize),
                   ),
-                  if (ref.watch(playerStyleProvider) == PlayerStyle.cover)
+                  if (ref.watch(playerStyleProvider) == PlayerStyle.cover &&
+                      ref.watch(featureProvider(Feature.songStories)))
                     Positioned.fill(
                       child: SongStoryOverlay(song: widget.song),
                     ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: 0,
-                    child: UpNextCard(song: widget.song),
-                  ),
+                  if (ref.watch(featureProvider(Feature.upNextCard)))
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      child: UpNextCard(song: widget.song),
+                    ),
                 ],
               ),
             ),
                   ),
           ),
         ),
-        MusicVideoChip(song: widget.song),
+        if (videosOn) MusicVideoChip(song: widget.song) else const SizedBox(height: 4),
         lyricsAsync.when(
           data: (data) {
             if (data.isEmpty) return const SizedBox(height: 40);
@@ -465,9 +471,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          _BottomAction(icon: Icons.lyrics_rounded, label: 'Lyrics', onTap: () {
-            Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const LyricsScreen()));
-          }),
+          if (ref.watch(featureProvider(Feature.lyrics)))
+            _BottomAction(icon: Icons.lyrics_rounded, label: 'Lyrics', onTap: () {
+              Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const LyricsScreen()));
+            }),
           _BottomAction(icon: Icons.share_rounded, label: 'Share', onTap: () {
             if (song != null) _shareSong(song);
           }),
@@ -578,6 +585,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   showSongDetails(context, full ?? song);
                 },
               ),
+              if (AppFeatures.isOn(Feature.ringtoneMaker))
               ListTile(
                 leading: const Icon(Icons.content_cut_rounded),
                 title: const Text('Make ringtone'),
@@ -587,6 +595,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                       builder: (_) => RingtoneCutterScreen(song: song)));
                 },
               ),
+              if (AppFeatures.isOn(Feature.deleteSong))
               ListTile(
                 leading: const Icon(Icons.delete_outline_rounded, color: AppColors.error),
                 title: const Text('Delete song', style: TextStyle(color: AppColors.error)),

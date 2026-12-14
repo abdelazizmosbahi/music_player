@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'app_features.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -79,5 +80,6 @@ class ArtistImageService {
 // autoDispose: a failed (offline) lookup is retried the next time the artist
 // is shown, instead of staying blank until the app restarts.
 final artistImageProvider = FutureProvider.autoDispose.family<String?, String>((ref, name) {
+  if (!ref.watch(featureProvider(Feature.artistPhotos))) return Future.value(null);
   return ArtistImageService.instance.imageUrl(name);
 });

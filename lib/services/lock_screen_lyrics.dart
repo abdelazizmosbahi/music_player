@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'app_features.dart';
 import '../data/models/lyrics_data.dart';
 import '../data/models/song.dart';
 import 'audio_handler.dart';
@@ -17,6 +18,7 @@ class LockScreenLyrics {
   StreamSubscription? _posSub;
   StreamSubscription? _changeSub;
   void Function()? _settingsUnsub;
+  void Function()? _featuresUnsub;
 
   String? _songId;
   LyricsData _lyrics = LyricsData.empty;
@@ -34,6 +36,13 @@ class LockScreenLyrics {
       if (id == _songId) _reload();
     });
 
+    var lyricsOn = AppFeatures.isOn(Feature.lyrics);
+    _featuresUnsub = AppFeatures.instance.addListener((f) {
+      final now = f[Feature.lyrics] ?? true;
+      if (now == lyricsOn) return;
+      lyricsOn = now;
+      now ? _reload() : _onPosition(_handler.player.position); // off: clears the line
+    }, fireImmediately: false);
     _settingsUnsub = LyricsSettingsNotifier.instance.addListener((s) {
       if (!s.notificationLyrics) {
         _handler.setLyricLine(null);
@@ -62,7 +71,7 @@ class LockScreenLyrics {
   Future<void> _load(Song song) async {
     // Debounce fast skipping.
     await Future<void>.delayed(const Duration(milliseconds: 700));
-    if (song.id != _songId) return;
+    if (song.id != _songId || !AppFeatures.isOn(Feature.lyrics)) return;
     // Data saver: in the background, only use lyrics already on the phone.
     final saver = LyricsSettingsNotifier.instance.current.dataSaver;
     final data = await LyricsService.instance.getLyrics(song, allowOnline: !saver);
@@ -74,7 +83,11 @@ class LockScreenLyrics {
   }
 
   void _onPosition(Duration pos) {
-    if (!LyricsSettingsNotifier.instance.current.notificationLyrics) return;
+    if (!LyricsSettingsNotifier.instance.current.notificationLyrics || !AppFeatures.isOn(Feature.lyrics)) {
+      if (_lastIndex != -2) _handler.setLyricLine(null);
+      _lastIndex = -2;
+      return;
+    }
     if (!_lyrics.synced || _lyrics.isEmpty) {
       if (_lastIndex != -1) {
         _lastIndex = -1;
@@ -107,5 +120,6 @@ class LockScreenLyrics {
     _posSub?.cancel();
     _changeSub?.cancel();
     _settingsUnsub?.call();
+    _featuresUnsub?.call();
   }
 }

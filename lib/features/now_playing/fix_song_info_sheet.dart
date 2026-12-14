@@ -210,7 +210,7 @@ class _FixSheetState extends State<_FixSheet> {
                   SongInfoLookup.setOfferEnabled(false);
                   Navigator.pop(context);
                   widget.messenger?.showSnackBar(const SnackBar(
-                      content: Text('Suggestions off. Turn them back on in Settings → Library & storage')));
+                      content: Text('Suggestions off. Turn them back on in Settings → Features')));
                 },
                 child: const Text('Never ask'),
               ),

@@ -15,7 +15,7 @@ import '../../services/lyrics_settings.dart';
 import '../../main.dart' show audioInitError;
 import '../equalizer/equalizer_sheet.dart';
 import '../../services/excluded_folders.dart';
-import '../../services/song_info_lookup.dart';
+import '../../services/app_features.dart';
 import 'excluded_folders_screen.dart';
 
 enum SettingsSection {
@@ -23,6 +23,7 @@ enum SettingsSection {
   lyrics('Lyrics', 'Finding, saving, syncing and showing lyrics', Icons.lyrics_rounded, Color(0xFF509BF5)),
   player('Lock screen & floating player', 'Lock-screen player, side bar, notification lyrics', Icons.screen_lock_portrait_rounded, Color(0xFF9C27B0)),
   appearance('Appearance', 'Accent color, player theme and style', Icons.palette_rounded, Color(0xFFFF9800)),
+  features('Features', 'Turn lyrics, music videos, song stories and more on or off', Icons.tune_rounded, Color(0xFF00BCD4)),
   library('Library & storage', 'Rescan, data saver, file access, cache', Icons.library_music_rounded, Color(0xFFE91E63)),
   about('About', 'Version, legal, licenses, privacy', Icons.info_rounded, Color(0xFF8D8D8D));
 
@@ -64,6 +65,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           SettingsSection.lyrics => _lyricsItems(),
           SettingsSection.player => _playerItems(),
           SettingsSection.appearance => _appearanceItems(),
+          SettingsSection.features => _featureItems(),
           SettingsSection.library => _libraryItems(),
           SettingsSection.about => _aboutItems(),
         },
@@ -183,6 +185,41 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
         ];
 
+  List<Widget> _featureItems() {
+    final on = ref.watch(appFeaturesProvider);
+    final n = ref.read(appFeaturesProvider.notifier);
+    final out = <Widget>[
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+        child: Text(
+          'Switch off what you don\'t use. Nothing is deleted: turn it back on any time.',
+          style: AppTextStyles.bodySmallSecondary,
+        ),
+      ),
+    ];
+    String? group;
+    for (final f in Feature.values) {
+      if (f.group != group) {
+        group = f.group;
+        out.add(Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
+          child: Text(group.toUpperCase(),
+              style: AppTextStyles.bodySmallSecondary.copyWith(
+                  color: AppColors.accent, fontWeight: FontWeight.w700, letterSpacing: 1)),
+        ));
+      }
+      out.add(SwitchListTile(
+        secondary: Icon(f.icon, color: (on[f] ?? true) ? AppColors.accent : AppColors.textTertiary),
+        title: Text(f.title, style: AppTextStyles.bodyLarge),
+        subtitle: f.subtitle == null ? null : Text(f.subtitle!, style: AppTextStyles.bodySmallSecondary),
+        value: on[f] ?? true,
+        activeThumbColor: AppColors.accent,
+        onChanged: (v) => n.set(f, v),
+      ));
+    }
+    return out;
+  }
+
   List<Widget> _libraryItems() => [
           _buildActionTile(
             title: 'Rescan Music',
@@ -234,19 +271,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             final s = ref.watch(lyricsSettingsProvider);
             final n = ref.read(lyricsSettingsProvider.notifier);
             return <Widget>[
-      FutureBuilder<bool>(
-        future: SongInfoLookup.offerEnabled(),
-        builder: (context, snap) => _buildSwitchTile(
-          title: 'Offer to fix song info',
-          subtitle: 'For downloads with no artist/album or a video-style title, ask to fill in the '
-              'official info and cover from the internet (only when you accept)',
-          value: snap.data ?? true,
-          onChanged: (v) async {
-            await SongInfoLookup.setOfferEnabled(v);
-            setState(() {});
-          },
-        ),
-      ),
       _buildSwitchTile(
         title: 'Data saver',
         subtitle: 'Only use the internet for songs you open (lyrics, videos, artist photos). '
