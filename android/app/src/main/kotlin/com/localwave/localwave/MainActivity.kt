@@ -510,6 +510,67 @@ class MainActivity : AudioServiceActivity() {
                         result.success(null)
                     }
 
+                    // Moves the audio file into another folder. Returns the new
+                    // path and media-library id (kept when Android moves it).
+                    "moveSong" -> {
+                        val id = call.argument<String>("id")?.toLongOrNull()
+                        val path = call.argument<String>("path")
+                        val folder = call.argument<String>("folder")
+                        if (path == null || folder.isNullOrBlank()) { result.error("BAD_ARGS", "Missing path or folder", null); return@setMethodCallHandler }
+                        io.execute {
+                            try {
+                                val file = File(path)
+                                val dir = File(folder)
+                                if (!dir.exists() && !dir.mkdirs()) throw SecurityException("Can't create this folder")
+                                if (file.parentFile?.canonicalPath == dir.canonicalPath) throw IllegalStateException("The song is already in this folder")
+                                // Same name already there: "Song (2).mp3"
+                                val dot = file.name.lastIndexOf('.')
+                                val base = if (dot > 0) file.name.substring(0, dot) else file.name
+                                val ext = if (dot > 0) file.name.substring(dot) else ""
+                                var target = File(dir, file.name)
+                                var n = 2
+                                while (target.exists()) { target = File(dir, "$base ($n)$ext"); n++ }
+
+                                var newId = id
+                                var done = false
+                                val root = android.os.Environment.getExternalStorageDirectory().canonicalPath
+                                val dirPath = dir.canonicalPath
+                                // Android 11+: moving through the media library keeps the id.
+                                if (id != null && Build.VERSION.SDK_INT >= 30 && target.name == file.name && dirPath.startsWith("$root/")) {
+                                    try {
+                                        val uri = android.content.ContentUris.withAppendedId(
+                                            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+                                        val v = android.content.ContentValues().apply {
+                                            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, dirPath.removePrefix("$root/") + "/")
+                                        }
+                                        contentResolver.update(uri, v, null, null)
+                                        done = target.exists() && !file.exists()
+                                    } catch (_: Throwable) {}
+                                }
+                                if (!done) {
+                                    if (!file.renameTo(target)) {
+                                        // Other storage (SD card): copy, then delete the original.
+                                        file.copyTo(target, overwrite = false)
+                                        if (!file.delete()) { target.delete(); throw SecurityException("Can't move this file") }
+                                    }
+                                    val latch = java.util.concurrent.CountDownLatch(1)
+                                    MediaScannerConnection.scanFile(this, arrayOf(path, target.path), null) { p, uri ->
+                                        if (p == target.path) {
+                                            newId = uri?.lastPathSegment?.toLongOrNull() ?: newId
+                                            latch.countDown()
+                                        }
+                                    }
+                                    latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                                }
+                                val out = mapOf("path" to target.path, "id" to newId?.toString())
+                                main.post { result.success(out) }
+                            } catch (e: Throwable) {
+                                val msg = e.message ?: e.javaClass.simpleName
+                                main.post { result.error("MOVE_FAILED", msg, null) }
+                            }
+                        }
+                    }
+
                     // Opens the phone's file manager at the song's folder.
                     "openFolder" -> {
                         val path = call.argument<String>("path") ?: ""

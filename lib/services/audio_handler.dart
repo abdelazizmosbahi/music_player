@@ -884,6 +884,17 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       case 'updateSongInfo':
         _updateSongInQueue(extras!['song'] as Song);
         break;
+      case 'replaceSong':
+        final old = extras!['oldId'] as String;
+        final song = extras['song'] as Song;
+        for (var i = 0; i < _queue.length; i++) {
+          if (_queue[i].id == old) {
+            _queue[i] = song;
+            if (i == _currentIndex) mediaItem.add(_songToMediaItem(song, lyricLine: _lyricLine));
+          }
+        }
+        _publishQueue();
+        break;
       case 'removeSong':
         await _removeSongEverywhere(extras!['id'] as String);
         break;

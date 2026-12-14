@@ -145,12 +145,32 @@ Future<Song> renameSongFile(WidgetRef ref, Song song, String newBase) async {
   } on PlatformException catch (e) {
     throw e.message ?? 'Rename failed';
   }
-  final newId = r.id ?? song.id;
-  await ref.read(mediaRepositoryProvider).renameSongFile(song.id, r.path, newId: newId);
-  final updated = song.copyWith(id: newId, filePath: r.path);
+  return _afterFileChange(ref, song, r.path, r.id);
+}
+
+Future<Song> _afterFileChange(WidgetRef ref, Song song, String newPath, String? id) async {
+  final newId = id ?? song.id;
+  await ref.read(mediaRepositoryProvider).renameSongFile(song.id, newPath, newId: newId);
+  final updated = song.copyWith(id: newId, filePath: newPath);
+  final audio = ref.read(audioServiceProvider);
   if (newId == song.id) {
-    ref.read(audioServiceProvider).updateCurrentSongInfo(updated);
+    audio.updateCurrentSongInfo(updated);
+  } else {
+    audio.replaceSong(song.id, updated);
   }
   refreshAllData(ref);
   return updated;
+}
+
+/// Moves the song's file into [folder]. Returns the updated song, or throws
+/// a readable message.
+Future<Song> moveSongFile(WidgetRef ref, Song song, String folder) async {
+  if (!await ensureMusicFileAccess()) throw 'LocalWave needs "All files access" to move files';
+  final ({String path, String? id}) r;
+  try {
+    r = await NativeBridge.moveSong(song.id, song.filePath, folder);
+  } on PlatformException catch (e) {
+    throw e.message ?? 'Move failed';
+  }
+  return _afterFileChange(ref, song, r.path, r.id);
 }

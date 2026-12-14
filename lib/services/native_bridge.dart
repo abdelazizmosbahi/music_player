@@ -149,6 +149,13 @@ class NativeBridge {
     return (path: r?['path'] as String? ?? path, id: r?['id'] as String?);
   }
 
+  /// Moves a song file into [folder]. Returns the new path and media id.
+  /// Throws [PlatformException] with a readable message on failure.
+  static Future<({String path, String? id})> moveSong(String id, String path, String folder) async {
+    final r = await _channel.invokeMapMethod<String, dynamic>('moveSong', {'id': id, 'path': path, 'folder': folder});
+    return (path: r?['path'] as String? ?? path, id: r?['id'] as String?);
+  }
+
   /// Adds a new file to Android's media library.
   static Future<void> scanFile(String path) async {
     try {

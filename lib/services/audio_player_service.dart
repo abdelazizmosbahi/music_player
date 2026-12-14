@@ -163,6 +163,10 @@ class AudioPlayerService {
   Future<void> clearQueue() => _audioHandler.clearQueue();
 
   /// Updates song metadata in the handler's in-memory queue.
+  /// After a file move/rename that gave the song a new id.
+  void replaceSong(String oldId, Song song) =>
+      _audioHandler.customAction('replaceSong', {'oldId': oldId, 'song': song});
+
   /// Takes a deleted song out of the queue (skipping it if it is playing).
   Future<void> removeSongEverywhere(String id) =>
       _audioHandler.customAction('removeSong', {'id': id});

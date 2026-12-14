@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'folder_browser.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_text_styles.dart';
@@ -10,6 +11,30 @@ import '../services/song_file_actions.dart';
 Future<void> openSongFolder(BuildContext context, String path) async {
   if (!await NativeBridge.openFolder(path) && context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't open the file manager")));
+  }
+}
+
+/// Pick a folder and move the song's file there. Returns the moved song.
+Future<Song?> moveSongToFolder(BuildContext context, WidgetRef ref, Song song) async {
+  final i = song.filePath.lastIndexOf('/');
+  final from = i > 0 ? song.filePath.substring(0, i) : null;
+  final folder = await pickFolder(context, start: from, fileName: song.filePath.split('/').last);
+  if (folder == null || !context.mounted) return null;
+  final messenger = ScaffoldMessenger.of(context);
+  if (folder == from) {
+    messenger.showSnackBar(const SnackBar(content: Text('The song is already in this folder')));
+    return null;
+  }
+  try {
+    final moved = await moveSongFile(ref, song, folder);
+    messenger.showSnackBar(SnackBar(
+      content: Text('Moved to ${folder.replaceFirst('/storage/emulated/0', 'Internal storage')}'),
+      action: SnackBarAction(label: 'Open', onPressed: () => NativeBridge.openFolder(moved.filePath)),
+    ));
+    return moved;
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text("Couldn't move: $e")));
+    return null;
   }
 }
 
@@ -131,10 +156,29 @@ class _SongFileSectionState extends ConsumerState<SongFileSection> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: () => openSongFolder(context, path),
-                    icon: const Icon(Icons.folder_open_rounded, size: 18),
-                    label: const Text('Open file location'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () => openSongFolder(context, path),
+                        icon: const Icon(Icons.folder_open_rounded, size: 18),
+                        label: const Text('Open file location'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () async {
+                                setState(() => _busy = true);
+                                final moved = await moveSongToFolder(context, ref, widget.song);
+                                if (!mounted) return;
+                                setState(() => _busy = false);
+                                if (moved != null) widget.onRenamed(moved);
+                              },
+                        icon: const Icon(Icons.drive_file_move_rounded, size: 18),
+                        label: const Text('Move to folder'),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   Text('File name', style: AppTextStyles.bodySmallSecondary),

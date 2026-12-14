@@ -592,6 +592,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   showSongDetails(context, full ?? song);
                 },
               ),
+              if (AppFeatures.isOn(Feature.moveSong))
+              ListTile(
+                leading: const Icon(Icons.drive_file_move_rounded),
+                title: const Text('Move to folder'),
+                onTap: () {
+                  Navigator.pop(context);
+                  moveSongToFolder(this.context, ref, song);
+                },
+              ),
               if (AppFeatures.isOn(Feature.ringtoneMaker))
               ListTile(
                 leading: const Icon(Icons.content_cut_rounded),
