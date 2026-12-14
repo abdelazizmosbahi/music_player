@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../services/app_features.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -14,7 +15,9 @@ class ArtistsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final artistsAsync = ref.watch(allArtistsProvider);
-    final filter = ref.watch(artistFilterProvider);
+    final filter = ref.watch(featureProvider(Feature.artistFilters))
+        ? ref.watch(artistFilterProvider)
+        : ArtistSongFilter.all;
     final library = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
     final sel = ref.watch(songSelectionProvider('tab_artists'));
     // The artist's songs that match the chosen filter (what selecting picks).

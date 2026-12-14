@@ -475,15 +475,18 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             _BottomAction(icon: Icons.lyrics_rounded, label: 'Lyrics', onTap: () {
               Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const LyricsScreen()));
             }),
-          _BottomAction(icon: Icons.share_rounded, label: 'Share', onTap: () {
-            if (song != null) _shareSong(song);
-          }),
-          _BottomAction(icon: Icons.queue_music_rounded, label: 'Queue', onTap: () {
-            Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const QueueScreen()));
-          }),
-          _BottomAction(icon: Icons.equalizer_rounded, label: 'EQ', onTap: () {
-            _showEqualizer();
-          }),
+          if (ref.watch(featureProvider(Feature.playerShare)))
+            _BottomAction(icon: Icons.share_rounded, label: 'Share', onTap: () {
+              if (song != null) _shareSong(song);
+            }),
+          if (ref.watch(featureProvider(Feature.playerQueue)))
+            _BottomAction(icon: Icons.queue_music_rounded, label: 'Queue', onTap: () {
+              Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const QueueScreen()));
+            }),
+          if (ref.watch(featureProvider(Feature.playerEq)))
+            _BottomAction(icon: Icons.equalizer_rounded, label: 'EQ', onTap: () {
+              _showEqualizer();
+            }),
         ],
       ),
     ).animate().fadeIn(delay: 500.ms, duration: 300.ms);
@@ -545,6 +548,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   );
                 },
               ),
+              if (AppFeatures.isOn(Feature.sleepTimerMenu))
               ListTile(
                 leading: const Icon(Icons.timer_rounded),
                 title: const Text('Sleep Timer'),
@@ -556,6 +560,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 },
               ),
               const Divider(height: 1),
+              if (AppFeatures.isOn(Feature.editSongInfo))
               ListTile(
                 leading: const Icon(Icons.edit_rounded),
                 title: const Text('Edit Song Info'),
@@ -564,6 +569,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   _showEditSongInfo(song);
                 },
               ),
+              if (AppFeatures.isOn(Feature.fixInfoMenu))
               ListTile(
                 leading: const Icon(Icons.auto_fix_high_rounded),
                 title: const Text('Fix info from internet'),
@@ -573,6 +579,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   showFixSongInfo(context, ref, song);
                 },
               ),
+              if (AppFeatures.isOn(Feature.songInfo))
               ListTile(
                 leading: const Icon(Icons.info_outline_rounded),
                 title: const Text('Song info & file location'),

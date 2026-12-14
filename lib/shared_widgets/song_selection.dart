@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/app_features.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_text_styles.dart';
@@ -18,6 +19,7 @@ class SongSelection extends ChangeNotifier {
   }
 
   void toggle(Song s) {
+    if (!AppFeatures.isOn(Feature.multiSelect)) return;
     active = true;
     if (!ids.remove(s.id)) ids.add(s.id);
     notifyListeners();
@@ -45,6 +47,7 @@ class SongSelection extends ChangeNotifier {
 
   /// Selects a whole group, or unselects it if it was fully selected.
   void toggleGroup(List<Song> songs) {
+    if (!AppFeatures.isOn(Feature.multiSelect)) return;
     active = true;
     if (groupPicked(songs)) {
       ids.removeAll(songs.map((s) => s.id));
@@ -109,7 +112,12 @@ class SelectButton extends StatelessWidget {
   const SelectButton(this.selection, {super.key});
 
   @override
-  Widget build(BuildContext context) => IconButton(
+  Widget build(BuildContext context) => Consumer(
+        builder: (context, ref, _) =>
+            ref.watch(featureProvider(Feature.multiSelect)) ? _button() : const SizedBox.shrink(),
+      );
+
+  Widget _button() => IconButton(
         tooltip: 'Select songs',
         onPressed: selection.start,
         icon: const Icon(Icons.checklist_rounded),

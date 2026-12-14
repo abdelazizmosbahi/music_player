@@ -1,5 +1,7 @@
 import 'dart:math';
+import '../services/app_features.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_text_styles.dart';
 import '../data/models/song.dart';
@@ -194,7 +196,7 @@ class _AlphabetSongListState extends State<AlphabetSongList> {
         );
       },
     );
-    if (widget.onRefresh != null) {
+    if (widget.onRefresh != null && AppFeatures.isOn(Feature.pullToRefresh)) {
       list = RefreshIndicator(
         color: AppColors.accent,
         backgroundColor: AppColors.card,
@@ -253,7 +255,12 @@ class BackToTopButton extends StatelessWidget {
   const BackToTopButton({super.key, required this.controller, required this.visible, required this.heroTag});
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+  Widget build(BuildContext context) => Consumer(
+        builder: (context, ref, _) =>
+            ref.watch(featureProvider(Feature.backToTop)) ? _button() : const SizedBox.shrink(),
+      );
+
+  Widget _button() => ValueListenableBuilder<bool>(
         valueListenable: visible,
         builder: (_, show, __) => AnimatedScale(
           scale: show ? 1 : 0,
@@ -285,7 +292,12 @@ class AlphabetBar extends StatelessWidget {
   const AlphabetBar({required this.letters, required this.onLetter, required this.onEnd, this.active});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Consumer(
+        builder: (context, ref, _) =>
+            ref.watch(featureProvider(Feature.alphabetBar)) ? _bar(context) : const SizedBox.shrink(),
+      );
+
+  Widget _bar(BuildContext context) {
     return LayoutBuilder(builder: (context, box) {
       final height = box.maxHeight;
       // ALWAYS show every letter that has songs (and #). Letters shrink to fit

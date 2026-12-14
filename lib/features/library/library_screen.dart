@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../services/app_features.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../core/theme/app_colors.dart';
@@ -25,30 +26,50 @@ class LibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+    with TickerProviderStateMixin {
+  late TabController _tabController;
+  /// Full tab numbers (0 Songs … 5 Genres) shown right now.
+  List<int> _visible = const [0, 1, 2, 3, 4, 5];
   final _searchController = TextEditingController();
   bool _searching = false;
   String _query = '';
   Object? _backToken;
 
-  static const _tabs = [
-    Tab(text: 'Songs'),
-    Tab(text: 'Albums'),
-    Tab(text: 'Artists'),
-    Tab(text: 'Playlists'),
-    Tab(text: 'Folders'),
-    Tab(text: 'Genres'),
-  ];
+  static const _tabNames = ['Songs', 'Albums', 'Artists', 'Playlists', 'Folders', 'Genres'];
+  static const _tabFeatures = {
+    1: Feature.tabAlbums,
+    2: Feature.tabArtists,
+    3: Feature.tabPlaylists,
+    4: Feature.tabFolders,
+    5: Feature.tabGenres,
+  };
+  static const _tabBodies = <Widget>[SongsTab(), AlbumsTab(), ArtistsTab(), PlaylistsTab(), FoldersTab(), GenresTab()];
+
+  List<int> _visibleTabs(Map<Feature, bool> on) =>
+      [for (var i = 0; i < _tabNames.length; i++) if (i == 0 || (on[_tabFeatures[i]] ?? true)) i];
+
+  void _onTabChanged() {
+    final i = _tabController.index;
+    if (i < _visible.length) ref.read(libraryTabProvider.notifier).state = _visible[i];
+  }
+
+  TabController _newController(int fullIndex) {
+    final pos = _visible.indexOf(fullIndex);
+    return TabController(length: _visible.length, vsync: this, initialIndex: pos < 0 ? 0 : pos)
+      ..addListener(_onTabChanged);
+  }
+
+  /// Jump to a tab by its full number (ignored if that tab is hidden).
+  void _goToTab(int full) {
+    final pos = _visible.indexOf(full);
+    if (pos >= 0 && _tabController.index != pos) _tabController.animateTo(pos);
+  }
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(
-      length: _tabs.length,
-      vsync: this,
-      initialIndex: ref.read(libraryTabProvider),
-    );
+    _visible = _visibleTabs(ref.read(appFeaturesProvider));
+    _tabController = _newController(ref.read(libraryTabProvider));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _backToken = BackDispatcher.register(context, () {
@@ -68,9 +89,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         return true;
       });
     });
-    _tabController.addListener(() {
-      ref.read(libraryTabProvider.notifier).state = _tabController.index;
-    });
   }
 
   @override
@@ -83,9 +101,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<int>(libraryTabProvider, (_, i) {
-      if (_tabController.index != i) _tabController.animateTo(i);
-    });
+    ref.listen<int>(libraryTabProvider, (_, i) => _goToTab(i));
+    final visible = _visibleTabs(ref.watch(appFeaturesProvider));
+    if (visible.join(',') != _visible.join(',')) {
+      // Tabs switched on/off in Settings: rebuild the tab bar.
+      final current = _tabController.index < _visible.length ? _visible[_tabController.index] : 0;
+      final old = _tabController;
+      _visible = visible;
+      _tabController = _newController(current);
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
     return SafeArea(
       child: Column(
         children: [
@@ -139,7 +164,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                     ),
                     IconButton(
                       onPressed: () {
-                        _tabController.animateTo(0); // sorting applies to Songs
+                        _goToTab(0); // sorting applies to Songs
                         showSongSortSheet(context, ref);
                       },
                       icon: const Icon(Icons.sort_rounded, size: 22),
@@ -149,7 +174,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                       onPressed: () => CreatePlaylistDialog.show(context, onCreate: (name, desc) async {
                         await ref.read(playlistRepositoryProvider).createPlaylist(name: name, description: desc);
                         ref.invalidate(playlistsProvider);
-                        _tabController.animateTo(3);
+                        _goToTab(3);
                       }),
                       icon: const Icon(Icons.add_rounded, size: 22),
                       tooltip: 'Create Playlist',
@@ -166,7 +191,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
           // Tab Bar
           TabBar(
             controller: _tabController,
-            tabs: _tabs,
+            tabs: [for (final i in _visible) Tab(text: _tabNames[i])],
             isScrollable: true,
             tabAlignment: TabAlignment.start,
             labelColor: AppColors.textPrimary,
@@ -187,18 +212,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             child: RefreshIndicator(
               color: AppColors.accent,
               backgroundColor: AppColors.card,
-              notificationPredicate: (n) => n.depth == 1 && n.metrics.axis == Axis.vertical,
+              notificationPredicate: (n) =>
+                  n.depth == 1 && n.metrics.axis == Axis.vertical && AppFeatures.isOn(Feature.pullToRefresh),
               onRefresh: () => rescanLibrary(context, ref),
               child: TabBarView(
               controller: _tabController,
-              children: const [
-                SongsTab(),
-                AlbumsTab(),
-                ArtistsTab(),
-                PlaylistsTab(),
-                FoldersTab(),
-                GenresTab(),
-              ],
+              children: [for (final i in _visible) _tabBodies[i]],
             ),
             ),
           ),

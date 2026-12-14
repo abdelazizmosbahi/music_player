@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../services/app_features.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -76,6 +77,7 @@ class ArtistFilterChips extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.watch(artistFilterProvider);
+    if (!ref.watch(featureProvider(Feature.artistFilters))) return const SizedBox.shrink();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: padding,
@@ -118,7 +120,9 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
   Widget build(BuildContext context) {
     final library = ref.watch(allSongsProvider).valueOrNull ?? artist.songs;
     final groups = artistSongGroups(library, artist.name);
-    final filter = ref.watch(artistFilterProvider);
+    final filter = ref.watch(featureProvider(Feature.artistFilters))
+        ? ref.watch(artistFilterProvider)
+        : ArtistSongFilter.all;
     final songs = groups[filter]!;
     final sel = ref.watch(songSelectionProvider('artist_${artist.id}'));
     return PopScope(

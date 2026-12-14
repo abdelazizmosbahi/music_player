@@ -12,23 +12,42 @@ enum Feature {
       Icons.smart_display_rounded, 'Player'),
   songStories('Song stories', 'Facts about the song shown over the cover', Icons.auto_stories_rounded, 'Player'),
   upNextCard('"Up next" card', 'Shows the next song near the end of the current one', Icons.skip_next_rounded, 'Player'),
+  playerShare('Share button', 'Share the song file from the player', Icons.share_rounded, 'Player'),
+  playerQueue('Queue button', 'Open the queue from the player', Icons.queue_music_rounded, 'Player'),
+  playerEq('Equalizer button', 'Open the equalizer from the player', Icons.equalizer_rounded, 'Player'),
   fixSongInfo('Offer to fix song info',
       'For downloads with no artist/album or a video-style title, ask to fill in the official info '
           'and cover from the internet (only when you accept)',
       Icons.auto_fix_high_rounded, 'Player'),
-  // Song menu
-  ringtoneMaker('Make ringtone', 'Ringtone cutter in the song menu', Icons.content_cut_rounded, 'Song menu'),
-  deleteSong('Delete song', 'Delete option in the song menu (always asks first)',
-      Icons.delete_outline_rounded, 'Song menu'),
-  // Library & home
-  artistPhotos('Artist photos', 'Download official artist photos from the internet', Icons.person_rounded,
-      'Library & home'),
-  homeRecent('"Recently played" on Home', null, Icons.history_rounded, 'Library & home'),
-  homeQuickAccess('"Quick access" on Home', null, Icons.grid_view_rounded, 'Library & home'),
+  // Song menu (⋮ in the player)
+  sleepTimerMenu('Sleep timer', null, Icons.timer_rounded, 'Song menu'),
+  editSongInfo('Edit song info', 'Edit title, artist, cover, lyrics, file name', Icons.edit_rounded, 'Song menu'),
+  fixInfoMenu('Fix info from internet', null, Icons.travel_explore_rounded, 'Song menu'),
+  songInfo('Song info & file location', null, Icons.info_outline_rounded, 'Song menu'),
+  ringtoneMaker('Make ringtone', 'Ringtone cutter', Icons.content_cut_rounded, 'Song menu'),
+  deleteSong('Delete song', 'Always asks first', Icons.delete_outline_rounded, 'Song menu'),
+  // Home
+  downloads('Downloads', 'Download icon on Home (free music search & download)', Icons.download_rounded, 'Home'),
+  homeRecent('"Recently played"', null, Icons.history_rounded, 'Home'),
+  homeQuickAccess('"Quick access"', null, Icons.grid_view_rounded, 'Home'),
+  homeAllSongs('"All songs"', null, Icons.library_music_rounded, 'Home'),
+  // Library
+  tabAlbums('Albums tab', null, Icons.album_rounded, 'Library'),
+  tabArtists('Artists tab', null, Icons.person_rounded, 'Library'),
+  tabPlaylists('Playlists tab', null, Icons.queue_music_rounded, 'Library'),
+  tabFolders('Folders tab', null, Icons.folder_rounded, 'Library'),
+  tabGenres('Genres tab', null, Icons.category_rounded, 'Library'),
+  artistPhotos('Artist photos', 'Download official artist photos from the internet', Icons.face_rounded, 'Library'),
+  artistFilters('Artist filters', 'All · Solo · With features · Featured on', Icons.filter_list_rounded, 'Library'),
+  multiSelect('Multi-select', 'Select several songs/albums/folders to play, queue or add to a playlist',
+      Icons.checklist_rounded, 'Library'),
   folderTapSelects('Tap selects folders while selecting',
       'While selecting in Folders, tapping a folder selects it (open it with the arrow). '
           'Off: tapping opens the folder, long-press selects it',
-      Icons.touch_app_rounded, 'Library & home');
+      Icons.touch_app_rounded, 'Library'),
+  alphabetBar('A–Z scroll bar', 'Letters on the side of long lists', Icons.sort_by_alpha_rounded, 'Library'),
+  backToTop('Back-to-top button', null, Icons.vertical_align_top_rounded, 'Library'),
+  pullToRefresh('Pull down to rescan', 'Pull a list down to look for new music', Icons.refresh_rounded, 'Library');
 
   final String title;
   final String? subtitle;

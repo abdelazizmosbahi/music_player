@@ -89,6 +89,7 @@ class _HomeContent extends ConsumerWidget {
 
     return SafeArea(
       child: RefreshIndicator(
+        notificationPredicate: (n) => n.depth == 0 && AppFeatures.isOn(Feature.pullToRefresh),
         onRefresh: () async {
           await ref.refresh(refreshMediaProvider.future);
           ref.invalidate(allSongsProvider);
@@ -121,6 +122,7 @@ class _HomeContent extends ConsumerWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (ref.watch(featureProvider(Feature.downloads)))
                         IconButton(
                           tooltip: 'Downloads',
                           onPressed: () {
@@ -177,6 +179,7 @@ class _HomeContent extends ConsumerWidget {
             ),
             ],
 
+            if (ref.watch(featureProvider(Feature.homeAllSongs))) ...[
             // All Songs Section
             const SliverToBoxAdapter(
               child: _SectionHeader(title: 'All Songs'),
@@ -216,6 +219,7 @@ class _HomeContent extends ConsumerWidget {
                 child: _buildEmptyState(),
               ),
             ),
+            ],
 
             // Bottom padding for mini player
             const SliverPadding(padding: EdgeInsets.only(bottom: 140)),

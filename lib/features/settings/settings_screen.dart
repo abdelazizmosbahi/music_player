@@ -23,7 +23,7 @@ enum SettingsSection {
   lyrics('Lyrics', 'Finding, saving, syncing and showing lyrics', Icons.lyrics_rounded, Color(0xFF509BF5)),
   player('Lock screen & floating player', 'Lock-screen player, side bar, notification lyrics', Icons.screen_lock_portrait_rounded, Color(0xFF9C27B0)),
   appearance('Appearance', 'Accent color, player theme and style', Icons.palette_rounded, Color(0xFFFF9800)),
-  features('Features', 'Turn lyrics, music videos, song stories and more on or off', Icons.tune_rounded, Color(0xFF00BCD4)),
+  features('Features', 'Turn any part of the app on or off: player, menus, Home, Library', Icons.tune_rounded, Color(0xFF00BCD4)),
   library('Library & storage', 'Rescan, data saver, file access, cache', Icons.library_music_rounded, Color(0xFFE91E63)),
   about('About', 'Version, legal, licenses, privacy', Icons.info_rounded, Color(0xFF8D8D8D));
 
@@ -178,7 +178,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _buildPlayerThemePicker(),
           _buildActionTile(
             title: 'Player style',
-            subtitle: '${ref.watch(playerStyleProvider).label} · vinyl, spectrum, bars, pulse…',
+            subtitle: '${ref.watch(playerStyleProvider).label} Â· vinyl, spectrum, bars, pulseâ€¦',
             icon: ref.watch(playerStyleProvider).icon,
             onTap: () => showPlayerStylePicker(context, ref),
           ),
@@ -217,6 +217,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         onChanged: (v) => n.set(f, v),
       ));
     }
+    out.add(Padding(
+      padding: const EdgeInsets.fromLTRB(20, 22, 20, 4),
+      child: Text('MORE SWITCHES',
+          style: AppTextStyles.bodySmallSecondary
+              .copyWith(color: AppColors.accent, fontWeight: FontWeight.w700, letterSpacing: 1)),
+    ));
+    for (final sec in [SettingsSection.playback, SettingsSection.lyrics, SettingsSection.player, SettingsSection.library]) {
+      out.add(ListTile(
+        leading: Icon(sec.icon, color: sec.color),
+        title: Text(sec.label, style: AppTextStyles.bodyLarge),
+        subtitle: Text(sec.description, style: AppTextStyles.bodySmallSecondary),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(section: sec))),
+      ));
+    }
+    out.add(const SizedBox(height: 40));
     return out;
   }
 
@@ -249,7 +265,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               final n = snap.data?.length ?? 0;
               return _buildActionTile(
                 title: 'Excluded folders',
-                subtitle: n == 0 ? 'Hide folders from your library (e.g. WhatsApp audio)' : '$n folder${n == 1 ? '' : 's'} hidden · tap to edit',
+                subtitle: n == 0 ? 'Hide folders from your library (e.g. WhatsApp audio)' : '$n folder${n == 1 ? '' : 's'} hidden Â· tap to edit',
                 icon: Icons.folder_off_rounded,
                 onTap: () async {
                   await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ExcludedFoldersScreen()));
@@ -311,7 +327,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           _buildActionTile(
             title: 'Copyright & legal notice',
-            subtitle: '© ASIZ. All rights reserved.',
+            subtitle: 'Â© ASIZ. All rights reserved.',
             icon: Icons.gavel_rounded,
             onTap: _showLegalNotice,
           ),
@@ -366,7 +382,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Lyrics screen skip buttons', style: AppTextStyles.bodyLarge),
-            Text('How far the ⏪ / ⏩ buttons jump', style: AppTextStyles.bodySmallSecondary),
+            Text('How far the âª / â© buttons jump', style: AppTextStyles.bodySmallSecondary),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -420,7 +436,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         title: 'Floating player (side bar)',
         subtitle: 'A slim bar on the side of the screen while music plays. Tap: it expands into a '
             'spinning record with the song and artist; tap again to collapse. Long-press opens '
-            'LocalWave. Drag to move, drop on ✕ to hide.',
+            'LocalWave. Drag to move, drop on âœ• to hide.',
         value: s.floatingBubble,
         onChanged: (v) async {
           await n.update(s.copyWith(floatingBubble: v));
