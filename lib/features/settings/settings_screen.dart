@@ -15,6 +15,7 @@ import '../../services/lyrics_settings.dart';
 import '../../main.dart' show audioInitError;
 import '../equalizer/equalizer_sheet.dart';
 import '../../services/excluded_folders.dart';
+import '../../services/song_info_lookup.dart';
 import 'excluded_folders_screen.dart';
 
 enum SettingsSection {
@@ -233,6 +234,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             final s = ref.watch(lyricsSettingsProvider);
             final n = ref.read(lyricsSettingsProvider.notifier);
             return <Widget>[
+      FutureBuilder<bool>(
+        future: SongInfoLookup.offerEnabled(),
+        builder: (context, snap) => _buildSwitchTile(
+          title: 'Offer to fix song info',
+          subtitle: 'For downloads with no artist/album or a video-style title, ask to fill in the '
+              'official info and cover from the internet (only when you accept)',
+          value: snap.data ?? true,
+          onChanged: (v) async {
+            await SongInfoLookup.setOfferEnabled(v);
+            setState(() {});
+          },
+        ),
+      ),
       _buildSwitchTile(
         title: 'Data saver',
         subtitle: 'Only use the internet for songs you open (lyrics, videos, artist photos). '

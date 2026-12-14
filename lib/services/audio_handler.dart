@@ -884,6 +884,27 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       case 'updateSongInfo':
         _updateSongInQueue(extras!['song'] as Song);
         break;
+      case 'removeSong':
+        await _removeSongEverywhere(extras!['id'] as String);
+        break;
+    }
+  }
+
+  /// A deleted song leaves the queue; if it was playing, the next one starts.
+  Future<void> _removeSongEverywhere(String id) async {
+    if (currentSong?.id == id) {
+      if (_queue.every((s) => s.id == id)) {
+        await stop();
+        _queue.clear();
+        _order = [];
+        _currentIndex = -1;
+        _publishQueue();
+        return;
+      }
+      await skipToNext();
+    }
+    for (var i = _queue.length - 1; i >= 0; i--) {
+      if (_queue[i].id == id) await removeFromQueue(i);
     }
   }
 

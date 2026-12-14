@@ -5,27 +5,23 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:path_provider/path_provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/duration_formatter.dart';
 import '../../shared_widgets/album_art_display.dart';
 import '../../data/models/lyric_line.dart';
 import '../../services/lyrics_service.dart';
-import '../../services/native_bridge.dart';
 import '../lyrics/lyrics_editor_screen.dart';
 import '../../providers/media_provider.dart';
 import '../../services/audio_handler.dart';
 import '../../services/lyrics_sync_service.dart';
 import '../../data/models/song.dart';
-import '../../data/repositories/media_repository.dart';
 import '../lyrics/lyrics_screen.dart';
 import '../queue/queue_screen.dart';
 import '../player_theme/player_theme.dart';
 import '../../services/music_video_service.dart';
 import 'music_video.dart';
 import '../lyrics/lyric_text.dart';
-import '../lyrics/lyrics_background.dart' show refreshCoverArt;
 import 'player_styles.dart';
 import '../../shared_widgets/version_badge.dart';
 import 'song_story_overlay.dart';
@@ -34,6 +30,9 @@ import '../sleep_timer/sleep_timer_screen.dart';
 import '../ringtone/ringtone_cutter_screen.dart';
 import '../equalizer/equalizer_sheet.dart';
 import '../../shared_widgets/song_details_sheet.dart';
+import '../../shared_widgets/song_file_section.dart';
+import '../../services/song_file_actions.dart';
+import 'fix_song_info_sheet.dart';
 import '../../data/models/artist_credits.dart';
 
 // ─── Album Art + Lyrics Line (self-contained, no parent rebuild) ───
@@ -211,7 +210,28 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   double _dragValue = 0;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _offerFix(ref.read(currentSongProvider).valueOrNull));
+  }
+
+  /// Raw downloads (no artist/album, video-style title): offer to fix them.
+  void _offerFix(Song? song) {
+    if (song == null || !mounted) return;
+    Future.delayed(const Duration(milliseconds: 900), () {
+      final now = ref.read(currentSongProvider).valueOrNull;
+      // Only if it's still the song on screen and nothing else is open on top.
+      if (!mounted || now?.id != song.id || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+      maybeOfferSongFix(context, ref, now!);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    ref.listen(currentSongProvider, (prev, next) {
+      final s = next.valueOrNull;
+      if (s != null && s.id != prev?.valueOrNull?.id) _offerFix(s);
+    });
     final currentSong = ref.watch(currentSongProvider).valueOrNull;
     final isPlayingAsync = ref.watch(isPlayingProvider);
     final isPlaying = isPlayingAsync.valueOrNull ?? false;
@@ -538,6 +558,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.auto_fix_high_rounded),
+                title: const Text('Fix info from internet'),
+                subtitle: const Text('Official title, artist, album, year, genre, cover'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showFixSongInfo(context, ref, song);
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.info_outline_rounded),
                 title: const Text('Song info & file location'),
                 onTap: () {
@@ -558,6 +587,14 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                       builder: (_) => RingtoneCutterScreen(song: song)));
                 },
               ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded, color: AppColors.error),
+                title: const Text('Delete song', style: TextStyle(color: AppColors.error)),
+                onTap: () {
+                  Navigator.pop(context);
+                  confirmAndDeleteSong(this.context, ref, song);
+                },
+              ),
               const SizedBox(height: 8),
             ],
           ),
@@ -576,6 +613,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       text: song.year > 0 ? song.year.toString() : '',
     );
     String? pickedArtPath;
+    var current = song; // the file path changes when the file is renamed
 
     showModalBottomSheet(
       context: context,
@@ -607,7 +645,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                      child: SongFileLocation(song.filePath),
+                      child: SongFileSection(
+                        song: current,
+                        onRenamed: (u) => setSheetState(() => current = u),
+                      ),
                     ),
                     Expanded(
                       child: SingleChildScrollView(
@@ -754,84 +795,18 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                   return;
                                 }
 
-                                // Save cover art to app docs
-                                String? savedArtPath;
-                                if (pickedArtPath != null) {
-                                  final appDir = await getApplicationDocumentsDirectory();
-                                  final artDir = Directory('${appDir.path}/cover_art');
-                                  if (!await artDir.exists()) await artDir.create(recursive: true);
-                                  final ext = pickedArtPath!.split('.').last;
-                                  // New name each time: an overwritten file with the same
-                                  // path keeps showing the old picture from the caches.
-                                  final dest = File(
-                                      '${artDir.path}/song_${song.id}_${DateTime.now().millisecondsSinceEpoch}.$ext');
-                                  await File(pickedArtPath!).copy(dest.path);
-                                  savedArtPath = dest.path;
-                                  // Remove this song's previous custom covers.
-                                  await for (final f in artDir.list()) {
-                                    final n = f.uri.pathSegments.last;
-                                    if (f is File &&
-                                        f.path != dest.path &&
-                                        (n.startsWith('song_${song.id}_') || n.startsWith('song_${song.id}.'))) {
-                                      try {
-                                        await f.delete();
-                                      } catch (_) {}
-                                    }
-                                  }
-                                }
-
-                                // Update song model
-                                final updated = song.copyWith(
+                                final updated = current.copyWith(
                                   title: title,
                                   artist: artist,
                                   album: album,
                                   genre: genre,
                                   year: year,
                                   version: version,
-                                  albumArtPath: savedArtPath ?? song.albumArtPath,
-                                  clearAlbumArt: false,
                                 );
-
                                 final messenger = ScaffoldMessenger.of(context);
                                 final nav = Navigator.of(context);
-
-                                // 1. App database: only edited columns, marked so a
-                                //    rescan never reverts them (keeps favorite/plays).
-                                final repo = ref.read(mediaRepositoryProvider);
-                                await repo.saveEditedInfo(updated);
-                                ref.read(audioServiceProvider).updateCurrentSongInfo(updated);
-                                if (savedArtPath != null) {
-                                  refreshCoverArt(ref, updated, oldArtPath: song.albumArtPath);
-                                }
-                                refreshAllData(ref);
-
-                                // 2. The file's own tags, so the edit survives
-                                //    reinstalls and shows in other apps. Only send
-                                //    fields that actually changed.
-                                String? changed(String now, String before) => now == before ? null : now;
-                                var where = 'in the song file';
-                                try {
-                                  final lyrics = LyricsService.instance;
-                                  if (!await lyrics.hasFileWriteAccess()) {
-                                    await lyrics.requestFileWriteAccess();
-                                  }
-                                  if (await lyrics.hasFileWriteAccess()) {
-                                    await NativeBridge.writeTags(
-                                      song.filePath,
-                                      title: changed(title, song.title),
-                                      artist: changed(artist, song.artist),
-                                      album: changed(album, song.album),
-                                      genre: changed(genre, song.genre),
-                                      year: changed(year > 0 ? '$year' : '', song.year > 0 ? '${song.year}' : ''),
-                                      version: changed(version, song.version),
-                                      artPath: savedArtPath,
-                                    );
-                                  } else {
-                                    where = 'in the app only (no permission to edit music files)';
-                                  }
-                                } catch (e) {
-                                  where = 'in the app only (${e is PlatformException ? e.message : e})';
-                                }
+                                final where = await saveSongEdits(ref, current, updated,
+                                    newArtSource: pickedArtPath);
 
                                 nav.pop();
                                 messenger.showSnackBar(

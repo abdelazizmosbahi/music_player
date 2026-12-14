@@ -1,0 +1,156 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+import '../core/theme/app_colors.dart';
+import '../data/models/song.dart';
+import '../features/lyrics/lyrics_background.dart' show refreshCoverArt;
+import '../providers/media_provider.dart';
+import 'lyrics_service.dart';
+import 'native_bridge.dart';
+
+/// "All files access": needed to change, rename or delete music files.
+Future<bool> ensureMusicFileAccess() async {
+  final l = LyricsService.instance;
+  if (await l.hasFileWriteAccess()) return true;
+  await l.requestFileWriteAccess();
+  return l.hasFileWriteAccess();
+}
+
+/// Saves edited song info: the app database, the playing queue and the
+/// file's own tags. [newArtSource] is a picture to use as the new cover.
+/// Returns where it was saved, for the confirmation message.
+Future<String> saveSongEdits(WidgetRef ref, Song song, Song updated, {String? newArtSource}) async {
+  String? savedArtPath;
+  if (newArtSource != null) {
+    final appDir = await getApplicationDocumentsDirectory();
+    final artDir = Directory('${appDir.path}/cover_art');
+    if (!await artDir.exists()) await artDir.create(recursive: true);
+    var ext = newArtSource.split('.').last.toLowerCase();
+    if (ext.length > 4 || ext.contains('/')) ext = 'jpg';
+    // New name each time: an overwritten file with the same path keeps
+    // showing the old picture from the caches.
+    final dest = File('${artDir.path}/song_${song.id}_${DateTime.now().millisecondsSinceEpoch}.$ext');
+    await File(newArtSource).copy(dest.path);
+    savedArtPath = dest.path;
+    // Remove this song's previous custom covers.
+    await for (final f in artDir.list()) {
+      final n = f.uri.pathSegments.last;
+      if (f is File && f.path != dest.path && (n.startsWith('song_${song.id}_') || n.startsWith('song_${song.id}.'))) {
+        try {
+          await f.delete();
+        } catch (_) {}
+      }
+    }
+  }
+  final saved = updated.copyWith(albumArtPath: savedArtPath ?? updated.albumArtPath);
+
+  // 1. App database: only edited columns, marked so a rescan never reverts
+  //    them (keeps favorite/plays).
+  await ref.read(mediaRepositoryProvider).saveEditedInfo(saved);
+  ref.read(audioServiceProvider).updateCurrentSongInfo(saved);
+  if (savedArtPath != null) refreshCoverArt(ref, saved, oldArtPath: song.albumArtPath);
+  refreshAllData(ref);
+
+  // 2. The file's own tags, so the edit survives reinstalls and shows in
+  //    other apps. Only fields that actually changed are sent.
+  String? changed(String now, String before) => now == before ? null : now;
+  try {
+    if (!await ensureMusicFileAccess()) return 'in the app only (no permission to edit music files)';
+    await NativeBridge.writeTags(
+      song.filePath,
+      title: changed(saved.title, song.title),
+      artist: changed(saved.artist, song.artist),
+      album: changed(saved.album, song.album),
+      genre: changed(saved.genre, song.genre),
+      year: changed(saved.year > 0 ? '${saved.year}' : '', song.year > 0 ? '${song.year}' : ''),
+      version: changed(saved.version, song.version),
+      artPath: savedArtPath,
+    );
+    return 'in the song file';
+  } catch (e) {
+    return 'in the app only (${e is PlatformException ? e.message : e})';
+  }
+}
+
+/// Asks for confirmation, then deletes the song file from the phone.
+/// Returns true when it was deleted.
+Future<bool> confirmAndDeleteSong(BuildContext context, WidgetRef ref, Song song) async {
+  final name = song.filePath.split('/').last;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: AppColors.card,
+      icon: const Icon(Icons.delete_forever_rounded, color: AppColors.error, size: 32),
+      title: const Text('Delete this song?'),
+      content: Text(
+        '"${song.title}" will be permanently deleted from your phone.\n\n$name\n\n'
+        'It is also removed from your playlists. This can\'t be undone.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return false;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (!await ensureMusicFileAccess()) {
+    messenger?.showSnackBar(const SnackBar(content: Text('LocalWave needs "All files access" to delete songs')));
+    return false;
+  }
+  try {
+    await NativeBridge.deleteSong(song.id, song.filePath);
+  } catch (e) {
+    messenger?.showSnackBar(SnackBar(content: Text("Couldn't delete: ${e is PlatformException ? e.message : e}")));
+    return false;
+  }
+  await ref.read(audioServiceProvider).removeSongEverywhere(song.id);
+  await ref.read(mediaRepositoryProvider).deleteSong(song.id);
+  refreshAllData(ref);
+  messenger?.showSnackBar(SnackBar(content: Text('Deleted "${song.title}"')));
+  return true;
+}
+
+/// Characters Android file names can't contain.
+final _badChars = RegExp(r'[\\/:*?"<>|\x00-\x1F]');
+
+String fileBaseName(String path) {
+  final name = path.split('/').last;
+  final dot = name.lastIndexOf('.');
+  return dot > 0 ? name.substring(0, dot) : name;
+}
+
+String fileExtension(String path) {
+  final name = path.split('/').last;
+  final dot = name.lastIndexOf('.');
+  return dot > 0 ? name.substring(dot) : '';
+}
+
+/// Renames the song's file (the extension is kept). Returns the updated song,
+/// or throws a readable message.
+Future<Song> renameSongFile(WidgetRef ref, Song song, String newBase) async {
+  final base = newBase.replaceAll(_badChars, ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (base.isEmpty || base == '.' || base == '..') throw 'Enter a file name';
+  if (base == fileBaseName(song.filePath)) return song;
+  if (!await ensureMusicFileAccess()) throw 'LocalWave needs "All files access" to rename files';
+  final ({String path, String? id}) r;
+  try {
+    r = await NativeBridge.renameSong(song.id, song.filePath, '$base${fileExtension(song.filePath)}');
+  } on PlatformException catch (e) {
+    throw e.message ?? 'Rename failed';
+  }
+  final newId = r.id ?? song.id;
+  await ref.read(mediaRepositoryProvider).renameSongFile(song.id, r.path, newId: newId);
+  final updated = song.copyWith(id: newId, filePath: r.path);
+  if (newId == song.id) {
+    ref.read(audioServiceProvider).updateCurrentSongInfo(updated);
+  }
+  refreshAllData(ref);
+  return updated;
+}

@@ -162,6 +162,33 @@ class MediaRepository {
     }, song.id);
   }
 
+  /// Forgets a deleted song (its playlist entries and history go with it).
+  Future<void> deleteSong(String id) async {
+    final db = await _db.database;
+    await db.delete('playlist_songs', where: 'songId = ?', whereArgs: [id]);
+    await db.delete('playback_history', where: 'songId = ?', whereArgs: [id]);
+    await db.delete('songs', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// After a file rename: new path, and moves everything to the new media id
+  /// if Android gave the file a new one.
+  Future<void> renameSongFile(String id, String newPath, {String? newId}) async {
+    final db = await _db.database;
+    if (newId == null || newId == id) {
+      await db.update('songs', {'filePath': newPath}, where: 'id = ?', whereArgs: [id]);
+      return;
+    }
+    await db.transaction((t) async {
+      final rows = await t.query('songs', where: 'id = ?', whereArgs: [id]);
+      if (rows.isEmpty) return;
+      await t.delete('songs', where: 'id = ?', whereArgs: [newId]); // scanner may have added it
+      await t.insert('songs', {...rows.first, 'id': newId, 'filePath': newPath});
+      await t.update('playlist_songs', {'songId': newId}, where: 'songId = ?', whereArgs: [id]);
+      await t.update('playback_history', {'songId': newId}, where: 'songId = ?', whereArgs: [id]);
+      await t.delete('songs', where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
   /// Increments the play count for a song.
   Future<void> incrementPlayCount(String songId) async {
     final db = await _db.database;

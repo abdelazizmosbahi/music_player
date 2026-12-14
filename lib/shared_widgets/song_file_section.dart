@@ -1,0 +1,225 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/theme/app_colors.dart';
+import '../core/theme/app_text_styles.dart';
+import '../data/models/song.dart';
+import '../services/native_bridge.dart';
+import '../services/song_file_actions.dart';
+
+/// Opens the phone's file manager at the song's folder.
+Future<void> openSongFolder(BuildContext context, String path) async {
+  if (!await NativeBridge.openFolder(path) && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't open the file manager")));
+  }
+}
+
+/// The song's file in the Edit Song Info sheet: collapsed to one line (and
+/// folded away while you type in the other fields); open it to see the
+/// folder, open it in the file manager, or rename the file. Renaming is
+/// locked until you tap the pencil, so it can't happen by accident.
+class SongFileSection extends ConsumerStatefulWidget {
+  final Song song;
+  final ValueChanged<Song> onRenamed;
+  const SongFileSection({super.key, required this.song, required this.onRenamed});
+
+  @override
+  ConsumerState<SongFileSection> createState() => _SongFileSectionState();
+}
+
+class _SongFileSectionState extends ConsumerState<SongFileSection> {
+  bool _expanded = false;
+  bool _editing = false;
+  bool _busy = false;
+  late final TextEditingController _name = TextEditingController(text: fileBaseName(widget.song.filePath));
+  final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _lock() {
+    _focus.unfocus();
+    setState(() {
+      _editing = false;
+      _name.text = fileBaseName(widget.song.filePath);
+    });
+  }
+
+  Future<void> _rename() async {
+    setState(() => _busy = true);
+    try {
+      final updated = await renameSongFile(ref, widget.song, _name.text);
+      _focus.unfocus();
+      if (!mounted) return;
+      setState(() {
+        _editing = false;
+        _name.text = fileBaseName(updated.filePath);
+      });
+      widget.onRenamed(updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('File renamed to ${updated.filePath.split('/').last}')));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Couldn't rename: $e")));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final path = widget.song.filePath;
+    final i = path.lastIndexOf('/');
+    final folder = i > 0 ? path.substring(0, i).replaceFirst('/storage/emulated/0', 'Internal storage') : '';
+    final fileName = i >= 0 ? path.substring(i + 1) : path;
+    // Typing in another field (keyboard up, this field not focused): fold away.
+    final typingElsewhere = MediaQuery.viewInsetsOf(context).bottom > 0 && !_focus.hasFocus;
+    final open = _expanded && !typingElsewhere;
+    final s = widget.song;
+    final suggestion = '${s.artist} - ${s.title}'.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ');
+
+    return Container(
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10)),
+      child: Column(
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => setState(() => _expanded = !open),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.insert_drive_file_rounded, color: AppColors.accent, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(fileName,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.bodyMedium),
+                  ),
+                  AnimatedRotation(
+                    turns: open ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: const Icon(Icons.expand_more_rounded, color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          AnimatedCrossFade(
+            duration: const Duration(milliseconds: 200),
+            crossFadeState: open ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+            firstChild: const SizedBox(width: double.infinity),
+            secondChild: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.folder_rounded, size: 16, color: AppColors.textSecondary),
+                      const SizedBox(width: 6),
+                      Expanded(child: Text(folder, style: AppTextStyles.bodySmallSecondary)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => openSongFolder(context, path),
+                    icon: const Icon(Icons.folder_open_rounded, size: 18),
+                    label: const Text('Open file location'),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('File name', style: AppTextStyles.bodySmallSecondary),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _name,
+                          focusNode: _focus,
+                          enabled: _editing && !_busy,
+                          style: AppTextStyles.bodyMedium.copyWith(
+                              color: _editing ? AppColors.textPrimary : AppColors.textSecondary),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            filled: true,
+                            fillColor: _editing ? AppColors.card : AppColors.surface,
+                            suffixText: fileExtension(path),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: BorderSide(color: _editing ? AppColors.accent : AppColors.textTertiary),
+                            ),
+                            disabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: const BorderSide(color: AppColors.textTertiary),
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: _editing ? 'Cancel' : 'Unlock to rename the file',
+                        icon: Icon(_editing ? Icons.close_rounded : Icons.lock_rounded,
+                            color: _editing ? AppColors.textSecondary : AppColors.accent),
+                        onPressed: _busy
+                            ? null
+                            : () {
+                                if (_editing) {
+                                  _lock();
+                                } else {
+                                  setState(() => _editing = true);
+                                  _focus.requestFocus();
+                                }
+                              },
+                      ),
+                    ],
+                  ),
+                  if (!_editing)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text('Locked. Tap the lock to rename the file on your phone.',
+                          style: AppTextStyles.bodySmallSecondary.copyWith(color: AppColors.textTertiary)),
+                    )
+                  else ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        ActionChip(
+                          avatar: const Icon(Icons.auto_fix_high_rounded, size: 16),
+                          label: Text(suggestion, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onPressed: () => _name.text = suggestion.replaceAll(RegExp(r'\s+'), ' ').trim(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.black),
+                        onPressed: _busy ? null : _rename,
+                        icon: _busy
+                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.drive_file_rename_outline_rounded),
+                        label: const Text('Save new file name'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

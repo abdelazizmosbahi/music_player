@@ -138,6 +138,26 @@ class NativeBridge {
     });
   }
 
+  /// Deletes a song file from the phone. Throws [PlatformException] on failure.
+  static Future<void> deleteSong(String id, String path) =>
+      _channel.invokeMethod<bool>('deleteSong', {'id': id, 'path': path});
+
+  /// Renames a song file inside its folder ([name] includes the extension).
+  /// Returns the new path and media id. Throws [PlatformException] on failure.
+  static Future<({String path, String? id})> renameSong(String id, String path, String name) async {
+    final r = await _channel.invokeMapMethod<String, dynamic>('renameSong', {'id': id, 'path': path, 'name': name});
+    return (path: r?['path'] as String? ?? path, id: r?['id'] as String?);
+  }
+
+  /// Opens the phone's file manager at the folder holding [path].
+  static Future<bool> openFolder(String path) async {
+    try {
+      return await _channel.invokeMethod<bool>('openFolder', {'path': path}) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<int> sdkInt() async {
     if (!Platform.isAndroid) return 0;
     try {

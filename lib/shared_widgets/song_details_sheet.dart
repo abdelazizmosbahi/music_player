@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../core/theme/app_colors.dart';
+import 'song_file_section.dart';
 import '../core/theme/app_text_styles.dart';
 import '../core/utils/duration_formatter.dart';
 import '../data/models/song.dart';
@@ -41,12 +41,9 @@ class SongFileLocation extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: 'Copy location',
-            icon: const Icon(Icons.copy_rounded, size: 20),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: path));
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('File location copied')));
-            },
+            tooltip: 'Open file location',
+            icon: const Icon(Icons.folder_open_rounded, size: 22, color: AppColors.accent),
+            onPressed: () => openSongFolder(context, path),
           ),
         ],
       ),

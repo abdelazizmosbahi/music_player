@@ -430,6 +430,104 @@ class MainActivity : AudioServiceActivity() {
                         result.success(null)
                     }
 
+                    // Deletes the audio file and its media-library entry.
+                    "deleteSong" -> {
+                        val id = call.argument<String>("id")?.toLongOrNull()
+                        val path = call.argument<String>("path")
+                        if (path == null) { result.error("BAD_ARGS", "Missing path", null); return@setMethodCallHandler }
+                        io.execute {
+                            try {
+                                val file = File(path)
+                                if (id != null) {
+                                    try {
+                                        contentResolver.delete(android.content.ContentUris.withAppendedId(
+                                            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id), null, null)
+                                    } catch (_: Throwable) {}
+                                }
+                                if (file.exists() && !file.delete()) throw SecurityException("Can't delete this file")
+                                MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
+                                main.post { result.success(true) }
+                            } catch (e: Throwable) {
+                                val msg = e.message ?: e.javaClass.simpleName
+                                main.post { result.error("DELETE_FAILED", msg, null) }
+                            }
+                        }
+                    }
+
+                    // Renames the audio file in its folder. Returns the new path
+                    // and the media-library id (kept when Android renames it).
+                    "renameSong" -> {
+                        val id = call.argument<String>("id")?.toLongOrNull()
+                        val path = call.argument<String>("path")
+                        val newName = call.argument<String>("name")
+                        if (path == null || newName.isNullOrBlank()) { result.error("BAD_ARGS", "Missing path or name", null); return@setMethodCallHandler }
+                        io.execute {
+                            try {
+                                val file = File(path)
+                                val target = File(file.parentFile, newName)
+                                if (target.exists() && !target.path.equals(file.path, ignoreCase = true)) {
+                                    throw IllegalStateException("A file named \"$newName\" already exists in this folder")
+                                }
+                                var newId = id
+                                var done = false
+                                // Android 11+: renaming through the media library keeps the
+                                // song's id (favorites, playlists, plays stay linked).
+                                if (id != null && Build.VERSION.SDK_INT >= 30) {
+                                    try {
+                                        val uri = android.content.ContentUris.withAppendedId(
+                                            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+                                        val v = android.content.ContentValues().apply {
+                                            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, newName)
+                                        }
+                                        contentResolver.update(uri, v, null, null)
+                                        done = target.exists() && !file.exists() ||
+                                            (target.exists() && target.path.equals(file.path, ignoreCase = true))
+                                    } catch (_: Throwable) {}
+                                }
+                                if (!done) {
+                                    if (!file.renameTo(target)) throw SecurityException("Can't rename this file")
+                                    val latch = java.util.concurrent.CountDownLatch(1)
+                                    MediaScannerConnection.scanFile(this, arrayOf(path, target.path), null) { p, uri ->
+                                        if (p == target.path) {
+                                            newId = uri?.lastPathSegment?.toLongOrNull() ?: newId
+                                            latch.countDown()
+                                        }
+                                    }
+                                    latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                                }
+                                val out = mapOf("path" to target.path, "id" to newId?.toString())
+                                main.post { result.success(out) }
+                            } catch (e: Throwable) {
+                                val msg = e.message ?: e.javaClass.simpleName
+                                main.post { result.error("RENAME_FAILED", msg, null) }
+                            }
+                        }
+                    }
+
+                    // Opens the phone's file manager at the song's folder.
+                    "openFolder" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        val root = android.os.Environment.getExternalStorageDirectory().path
+                        val folder = File(path).parent ?: root
+                        val rel = folder.removePrefix(root).trim('/')
+                        val docUri = android.provider.DocumentsContract.buildDocumentUri(
+                            "com.android.externalstorage.documents", "primary:$rel")
+                        val tries = listOf(
+                            Intent(Intent.ACTION_VIEW).setDataAndType(docUri, android.provider.DocumentsContract.Document.MIME_TYPE_DIR),
+                            Intent(Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse(folder), "resource/folder"),
+                            Intent(Intent.ACTION_VIEW).setDataAndType(docUri, "*/*"),
+                        )
+                        var opened = false
+                        for (i in tries) {
+                            try {
+                                startActivity(i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                                opened = true
+                                break
+                            } catch (_: Throwable) {}
+                        }
+                        result.success(opened)
+                    }
+
                     "sdkInt" -> result.success(Build.VERSION.SDK_INT)
 
                     else -> result.notImplemented()
