@@ -504,6 +504,12 @@ class MainActivity : AudioServiceActivity() {
                         }
                     }
 
+                    "scanFile" -> {
+                        val path = call.argument<String>("path")
+                        if (path != null) MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
+                        result.success(null)
+                    }
+
                     // Opens the phone's file manager at the song's folder.
                     "openFolder" -> {
                         val path = call.argument<String>("path") ?: ""

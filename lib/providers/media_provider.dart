@@ -198,6 +198,32 @@ Future<void> rescanLibrary(BuildContext context, WidgetRef ref) async {
   ));
 }
 
+/// The app's provider container (set in main), for background work such as
+/// downloads that must refresh the library after their screen is closed.
+ProviderContainer? appContainer;
+
+/// Rescans the phone and refreshes every list (no BuildContext needed).
+Future<void> rescanInBackground() async {
+  final c = appContainer;
+  if (c == null) return;
+  await c.read(mediaRepositoryProvider).refreshMediaLibrary();
+  for (final p in _dataProviders) {
+    c.invalidate(p);
+  }
+}
+
+final List<ProviderOrFamily> _dataProviders = [
+  allSongsProvider,
+  recentlyAddedProvider,
+  mostPlayedProvider,
+  recentlyPlayedProvider,
+  favoriteSongsProvider,
+  allAlbumsProvider,
+  allArtistsProvider,
+  playlistsProvider,
+  hasMediaProvider,
+];
+
 /// Force-refresh all data by invalidating all providers.
 void refreshAllData(WidgetRef ref) {
   ref.invalidate(allSongsProvider);

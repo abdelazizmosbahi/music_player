@@ -149,6 +149,13 @@ class NativeBridge {
     return (path: r?['path'] as String? ?? path, id: r?['id'] as String?);
   }
 
+  /// Adds a new file to Android's media library.
+  static Future<void> scanFile(String path) async {
+    try {
+      await _channel.invokeMethod<void>('scanFile', {'path': path});
+    } catch (_) {}
+  }
+
   /// Opens the phone's file manager at the folder holding [path].
   static Future<bool> openFolder(String path) async {
     try {

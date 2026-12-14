@@ -44,6 +44,7 @@ Future<void> main() async {
   audioService = AudioPlayerService.createStub();
 
   _container = ProviderContainer();
+  appContainer = _container;
 
   runApp(
     UncontrolledProviderScope(
