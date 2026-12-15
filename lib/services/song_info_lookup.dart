@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/models/song.dart';
+import 'song_info_backup.dart';
 
 /// One online match for a song.
 class SongMatch {
@@ -47,7 +48,7 @@ class SongInfoLookup {
 
   static final _junk = RegExp(
     r'official|lyric|video|visuali[sz]er|\bmv\b|\bhd\b|\bhq\b|\b4k\b|1080p|720p|\baudio\b|y2mate|ytmp3|savefrom|'
-    r'\byoutube\b|\[|\]|\|',
+    r'\byoutube\b|\s\|\s',
     caseSensitive: false,
   );
 
@@ -277,14 +278,23 @@ class SongInfoLookup {
   static Future<void> setOfferEnabled(bool v) => AppFeatures.instance.set(Feature.fixSongInfo, v);
 
   /// Whether to pop up "Fix song info?" for this song now.
+  /// Only for songs with missing info, never twice for the same song, and
+  /// never for a song already fixed or edited.
   static Future<bool> shouldOffer(Song song) async {
     if (song.id.isEmpty || _askedThisSession.contains(song.id) || !needsFix(song)) return false;
+    await SongInfoBackup.load();
+    if (SongInfoBackup.has(song.id)) return false;
     final p = await SharedPreferences.getInstance();
     if (!AppFeatures.isOn(Feature.fixSongInfo)) return false;
     return !(p.getStringList(_skipKey) ?? const []).contains(song.id);
   }
 
-  static void markAsked(String id) => _askedThisSession.add(id);
+  /// Remembered for good: the pop-up comes once per song (the menu's
+  /// "Fix info from internet" is always there).
+  static void markAsked(String id) {
+    _askedThisSession.add(id);
+    neverAsk(id);
+  }
 
   static Future<void> neverAsk(String id) async {
     final p = await SharedPreferences.getInstance();

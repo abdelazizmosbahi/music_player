@@ -213,6 +213,7 @@ class MainActivity : AudioServiceActivity() {
                             FieldKey.SUBTITLE to call.argument<String>("version"),
                         )
                         val artPath = call.argument<String>("artPath")
+                        val removeArt = call.argument<Boolean>("removeArt") == true
                         io.execute {
                             try {
                                 val file = File(path)
@@ -223,6 +224,7 @@ class MainActivity : AudioServiceActivity() {
                                     if (value == null) continue          // not edited
                                     if (value.isBlank()) tag.deleteField(key) else tag.setField(key, value)
                                 }
+                                if (removeArt && artPath.isNullOrBlank()) tag.deleteArtworkField()
                                 if (!artPath.isNullOrBlank()) {
                                     val art = ArtworkFactory.createArtworkFromFile(File(artPath))
                                     tag.deleteArtworkField()

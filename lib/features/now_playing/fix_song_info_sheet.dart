@@ -6,6 +6,8 @@ import '../../core/theme/app_text_styles.dart';
 import '../../data/models/song.dart';
 import '../../services/song_file_actions.dart';
 import '../../services/song_info_lookup.dart';
+import '../../services/song_info_backup.dart';
+import '../../providers/media_provider.dart';
 
 /// Pops up "Fix song info?" for a song that looks like a raw download,
 /// unless the user turned it off or declined it for this song.
@@ -111,6 +113,19 @@ class _FixSheetState extends State<_FixSheet> {
     widget.messenger?.showSnackBar(SnackBar(content: Text('Song info fixed and saved $where')));
   }
 
+  Future<void> _restore() async {
+    setState(() => _saving = true);
+    final where = await restoreOriginalInfo(widget.outerRef, _libraryCopy());
+    if (mounted) Navigator.pop(context);
+    widget.messenger?.showSnackBar(SnackBar(content: Text('Original info restored $where')));
+  }
+
+  Song _libraryCopy() =>
+      (widget.outerRef.read(allSongsProvider).valueOrNull ?? const <Song>[])
+          .where((x) => x.id == widget.song.id)
+          .firstOrNull ??
+      widget.song;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -172,7 +187,9 @@ class _FixSheetState extends State<_FixSheet> {
           const SizedBox(height: 10),
           Text(
             'LocalWave can look it up online and fill in the official title, artist, album, '
-            'year, genre and cover art. You see the result before anything is saved.',
+            'year, genre and cover art. You see the result before anything is saved, and the '
+            'current info is kept so you can restore it later.\n'
+            'Asked once per song: later, use ⋮ → Fix info from internet.',
             style: AppTextStyles.bodySmallSecondary,
           ),
           const SizedBox(height: 16),
@@ -196,15 +213,8 @@ class _FixSheetState extends State<_FixSheet> {
             ],
           ),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton(
-                onPressed: () {
-                  SongInfoLookup.neverAsk(s.id);
-                  Navigator.pop(context);
-                },
-                child: const Text("Don't ask for this song"),
-              ),
               TextButton(
                 onPressed: () {
                   SongInfoLookup.setOfferEnabled(false);
@@ -212,7 +222,7 @@ class _FixSheetState extends State<_FixSheet> {
                   widget.messenger?.showSnackBar(const SnackBar(
                       content: Text('Suggestions off. Turn them back on in Settings → Features')));
                 },
-                child: const Text('Never ask'),
+                child: const Text('Never suggest for any song'),
               ),
             ],
           ),
@@ -232,6 +242,12 @@ class _FixSheetState extends State<_FixSheet> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text('Find official song info', style: AppTextStyles.headingSmall),
           ),
+          if (SongInfoBackup.has(widget.song.id))
+            TextButton.icon(
+              onPressed: _saving ? null : _restore,
+              icon: const Icon(Icons.restore_rounded),
+              label: const Text('Restore original info'),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: TextField(

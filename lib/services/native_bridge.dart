@@ -125,8 +125,10 @@ class NativeBridge {
     String? year,
     String? version,
     String? artPath,
+    bool removeArt = false,
   }) async {
     await _channel.invokeMethod<bool>('writeTags', {
+      'removeArt': removeArt,
       'path': filePath,
       'title': title,
       'artist': artist,

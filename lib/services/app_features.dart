@@ -26,6 +26,8 @@ enum Feature {
   editSongInfo('Edit song info', 'Edit title, artist, cover, lyrics, file name', Icons.edit_rounded, 'Song menu'),
   fixInfoMenu('Fix info from internet', null, Icons.travel_explore_rounded, 'Song menu'),
   songInfo('Song info & file location', null, Icons.info_outline_rounded, 'Song menu'),
+  restoreInfo('Restore original info', 'Shown only for songs whose info LocalWave changed',
+      Icons.restore_rounded, 'Song menu'),
   moveSong('Move to folder', 'Move the song file to another folder', Icons.drive_file_move_rounded, 'Song menu'),
   ringtoneMaker('Make ringtone', 'Ringtone cutter', Icons.content_cut_rounded, 'Song menu'),
   deleteSong('Delete song', 'Always asks first', Icons.delete_outline_rounded, 'Song menu'),

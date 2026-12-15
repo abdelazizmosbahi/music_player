@@ -9,6 +9,7 @@ import '../features/lyrics/lyrics_background.dart' show refreshCoverArt;
 import '../providers/media_provider.dart';
 import 'lyrics_service.dart';
 import 'native_bridge.dart';
+import 'song_info_backup.dart';
 
 /// "All files access": needed to change, rename or delete music files.
 Future<bool> ensureMusicFileAccess() async {
@@ -22,6 +23,8 @@ Future<bool> ensureMusicFileAccess() async {
 /// file's own tags. [newArtSource] is a picture to use as the new cover.
 /// Returns where it was saved, for the confirmation message.
 Future<String> saveSongEdits(WidgetRef ref, Song song, Song updated, {String? newArtSource}) async {
+  // Keep the song's original info the first time it is changed.
+  await SongInfoBackup.saveIfMissing(song);
   String? savedArtPath;
   if (newArtSource != null) {
     final appDir = await getApplicationDocumentsDirectory();
@@ -151,6 +154,7 @@ Future<Song> renameSongFile(WidgetRef ref, Song song, String newBase) async {
 Future<Song> _afterFileChange(WidgetRef ref, Song song, String newPath, String? id) async {
   final newId = id ?? song.id;
   await ref.read(mediaRepositoryProvider).renameSongFile(song.id, newPath, newId: newId);
+  await SongInfoBackup.rename(song.id, newId);
   final updated = song.copyWith(id: newId, filePath: newPath);
   final audio = ref.read(audioServiceProvider);
   if (newId == song.id) {
@@ -173,4 +177,58 @@ Future<Song> moveSongFile(WidgetRef ref, Song song, String folder) async {
     throw e.message ?? 'Move failed';
   }
   return _afterFileChange(ref, song, r.path, r.id);
+}
+
+/// Puts back the info the song had before LocalWave first changed it
+/// (title, artist, album, genre, year, version and cover), in the app and
+/// in the file. Returns where it was saved.
+Future<String> restoreOriginalInfo(WidgetRef ref, Song song) async {
+  final original = SongInfoBackup.original(song);
+  if (original == null) return 'nowhere (no original info saved)';
+  final cover = SongInfoBackup.originalCover(song.id);
+  String? artCopy;
+  if (cover != null) {
+    final appDir = await getApplicationDocumentsDirectory();
+    final artDir = Directory('${appDir.path}/cover_art');
+    if (!await artDir.exists()) await artDir.create(recursive: true);
+    artCopy = '${artDir.path}/song_${song.id}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+    await File(cover).copy(artCopy);
+    await for (final f in artDir.list()) {
+      final n = f.uri.pathSegments.last;
+      if (f is File && f.path != artCopy && n.startsWith('song_${song.id}_')) {
+        try {
+          await f.delete();
+        } catch (_) {}
+      }
+    }
+  }
+  final saved = original.copyWith(albumArtPath: artCopy, clearAlbumArt: artCopy == null);
+  await ref.read(mediaRepositoryProvider).saveEditedInfo(saved);
+  ref.read(audioServiceProvider).updateCurrentSongInfo(saved);
+  refreshCoverArt(ref, saved, oldArtPath: song.albumArtPath);
+  refreshAllData(ref);
+
+  String tag(String v) => v.trim().toLowerCase() == '<unknown>' ? '' : v;
+  var where = 'in the song file';
+  try {
+    if (!await ensureMusicFileAccess()) {
+      where = 'in the app only (no permission to edit music files)';
+    } else {
+      await NativeBridge.writeTags(
+        song.filePath,
+        title: tag(saved.title),
+        artist: tag(saved.artist),
+        album: tag(saved.album),
+        genre: saved.genre,
+        year: saved.year > 0 ? '${saved.year}' : '',
+        version: saved.version,
+        artPath: artCopy,
+        removeArt: artCopy == null,
+      );
+    }
+  } catch (e) {
+    where = 'in the app only (${e is PlatformException ? e.message : e})';
+  }
+  await SongInfoBackup.remove(song.id);
+  return where;
 }

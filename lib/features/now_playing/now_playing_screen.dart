@@ -34,6 +34,7 @@ import '../equalizer/equalizer_sheet.dart';
 import '../../shared_widgets/song_details_sheet.dart';
 import '../../shared_widgets/song_file_section.dart';
 import '../../services/song_file_actions.dart';
+import '../../services/song_info_backup.dart';
 import 'fix_song_info_sheet.dart';
 import '../../data/models/artist_credits.dart';
 
@@ -600,6 +601,32 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                       .where((s) => s.id == song.id)
                       .firstOrNull;
                   showSongDetails(context, full ?? song);
+                },
+              ),
+              if (AppFeatures.isOn(Feature.restoreInfo) && SongInfoBackup.has(song.id))
+              ListTile(
+                leading: const Icon(Icons.restore_rounded),
+                title: const Text('Restore original info'),
+                subtitle: const Text('Undo Fix info / edits: title, artist, album, year, genre, cover'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (d) => AlertDialog(
+                      backgroundColor: AppColors.card,
+                      title: const Text('Restore original info?'),
+                      content: Text('"${song.title}" goes back to the info it had before LocalWave changed it.'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+                        TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Restore')),
+                      ],
+                    ),
+                  );
+                  if (ok != true) return;
+                  final where = await restoreOriginalInfo(ref, _full(song));
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text('Original info restored $where')));
                 },
               ),
               if (AppFeatures.isOn(Feature.moveSong))
