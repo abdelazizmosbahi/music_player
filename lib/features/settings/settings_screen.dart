@@ -23,7 +23,8 @@ enum SettingsSection {
   lyrics('Lyrics', 'Finding, saving, syncing and showing lyrics', Icons.lyrics_rounded, Color(0xFF509BF5)),
   player('Lock screen & floating player', 'Lock-screen player, side bar, notification lyrics', Icons.screen_lock_portrait_rounded, Color(0xFF9C27B0)),
   appearance('Appearance', 'Accent color, player theme and style', Icons.palette_rounded, Color(0xFFFF9800)),
-  features('Features', 'Turn any part of the app on or off: player, menus, Home, Library', Icons.tune_rounded, Color(0xFF00BCD4)),
+  features('Features', 'Turn any part of the app on or off: player, Home, Library', Icons.tune_rounded, Color(0xFF00BCD4)),
+  songMenu('Song menu', 'Choose which options the ⋮ menu of a song shows', Icons.more_vert_rounded, Color(0xFF7C4DFF)),
   library('Library & storage', 'Rescan, data saver, file access, cache', Icons.library_music_rounded, Color(0xFFE91E63)),
   about('About', 'Version, legal, licenses, privacy', Icons.info_rounded, Color(0xFF8D8D8D));
 
@@ -66,6 +67,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           SettingsSection.player => _playerItems(),
           SettingsSection.appearance => _appearanceItems(),
           SettingsSection.features => _featureItems(),
+          SettingsSection.songMenu => _songMenuItems(),
           SettingsSection.library => _libraryItems(),
           SettingsSection.about => _aboutItems(),
         },
@@ -199,6 +201,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ];
     String? group;
     for (final f in Feature.values) {
+      if (f.group == 'Song menu') continue; // has its own section
       if (f.group != group) {
         group = f.group;
         out.add(Padding(
@@ -223,7 +226,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           style: AppTextStyles.bodySmallSecondary
               .copyWith(color: AppColors.accent, fontWeight: FontWeight.w700, letterSpacing: 1)),
     ));
-    for (final sec in [SettingsSection.playback, SettingsSection.lyrics, SettingsSection.player, SettingsSection.library]) {
+    for (final sec in [
+      SettingsSection.songMenu,
+      SettingsSection.playback,
+      SettingsSection.lyrics,
+      SettingsSection.player,
+      SettingsSection.library,
+    ]) {
       out.add(ListTile(
         leading: Icon(sec.icon, color: sec.color),
         title: Text(sec.label, style: AppTextStyles.bodyLarge),
@@ -234,6 +243,44 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
     out.add(const SizedBox(height: 40));
     return out;
+  }
+
+  List<Widget> _songMenuItems() {
+    final on = ref.watch(appFeaturesProvider);
+    final n = ref.read(appFeaturesProvider.notifier);
+    final items = [for (final f in Feature.values) if (f.group == 'Song menu') f];
+    final allOn = items.every((f) => on[f] ?? true);
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+        child: Text(
+          'Options shown when you tap ⋮ on the playing song. Switched-off options are only hidden: '
+          'turn them back on any time.',
+          style: AppTextStyles.bodySmallSecondary,
+        ),
+      ),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(
+          onPressed: () {
+            for (final f in items) {
+              n.set(f, !allOn);
+            }
+          },
+          child: Text(allOn ? 'Hide all' : 'Show all'),
+        ),
+      ),
+      for (final f in items)
+        SwitchListTile(
+          secondary: Icon(f.icon, color: (on[f] ?? true) ? AppColors.accent : AppColors.textTertiary),
+          title: Text(f.title, style: AppTextStyles.bodyLarge),
+          subtitle: f.subtitle == null ? null : Text(f.subtitle!, style: AppTextStyles.bodySmallSecondary),
+          value: on[f] ?? true,
+          activeThumbColor: AppColors.accent,
+          onChanged: (v) => n.set(f, v),
+        ),
+      const SizedBox(height: 40),
+    ];
   }
 
   List<Widget> _libraryItems() => [

@@ -534,6 +534,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   color: AppColors.textTertiary, borderRadius: BorderRadius.circular(2),
                 ),
               ),
+              if (AppFeatures.isOn(Feature.menuAddToQueue))
               ListTile(
                 leading: const Icon(Icons.playlist_add_rounded),
                 title: const Text('Add to Queue'),
@@ -545,6 +546,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   );
                 },
               ),
+              if (AppFeatures.isOn(Feature.menuPlayNext))
               ListTile(
                 leading: const Icon(Icons.playlist_play_rounded),
                 title: const Text('Play Next'),
@@ -566,16 +568,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     builder: (_) => const SleepTimerScreen(),
                   ));
                 },
-              ),
-              Consumer(
-                builder: (_, r, __) => SwitchListTile(
-                  secondary: const Icon(Icons.smart_display_rounded),
-                  title: const Text('Music videos (YouTube)'),
-                  subtitle: const Text('Offer the official video in the player'),
-                  value: r.watch(featureProvider(Feature.musicVideos)),
-                  activeThumbColor: AppColors.accent,
-                  onChanged: (v) => AppFeatures.instance.set(Feature.musicVideos, v),
-                ),
               ),
               const Divider(height: 1),
               if (AppFeatures.isOn(Feature.editSongInfo))

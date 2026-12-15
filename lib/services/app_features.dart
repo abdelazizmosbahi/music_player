@@ -20,6 +20,8 @@ enum Feature {
           'and cover from the internet (only when you accept)',
       Icons.auto_fix_high_rounded, 'Player'),
   // Song menu (⋮ in the player)
+  menuAddToQueue('Add to queue', null, Icons.playlist_add_rounded, 'Song menu'),
+  menuPlayNext('Play next', null, Icons.playlist_play_rounded, 'Song menu'),
   sleepTimerMenu('Sleep timer', null, Icons.timer_rounded, 'Song menu'),
   editSongInfo('Edit song info', 'Edit title, artist, cover, lyrics, file name', Icons.edit_rounded, 'Song menu'),
   fixInfoMenu('Fix info from internet', null, Icons.travel_explore_rounded, 'Song menu'),
