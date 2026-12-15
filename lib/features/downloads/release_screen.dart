@@ -66,6 +66,8 @@ class _ReleaseScreenState extends ConsumerState<ReleaseScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(n == 1 ? 'Downloading 1 song · ${fmt.label}' : 'Downloading $n songs · ${fmt.label}'),
+      persist: false,
+      duration: const Duration(seconds: 4),
       action: SnackBarAction(label: 'Settings', onPressed: () => showDownloadSettings(context)),
     ));
   }

@@ -60,8 +60,14 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     ref.invalidate(playlistsProvider);
     await _loadSongs();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(songs.length == 1 ? 'Removed "${songs.first.title}"' : 'Removed ${songs.length} songs'),
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(SnackBar(
+      content: GestureDetector(
+        onTap: messenger.hideCurrentSnackBar,
+        child: Text(songs.length == 1 ? 'Removed "${songs.first.title}"' : 'Removed ${songs.length} songs'),
+      ),
+      persist: false,
+      duration: const Duration(seconds: 5),
       action: SnackBarAction(
         label: 'Undo',
         onPressed: () async {

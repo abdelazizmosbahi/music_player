@@ -10,6 +10,7 @@ import '../../services/downloads/download_manager.dart';
 import '../../services/downloads/free_music_sources.dart';
 import '../../shared_widgets/song_file_section.dart' show openSongFolder;
 import 'release_screen.dart';
+import '../../services/downloads/link_resolver.dart';
 import 'song_preview.dart';
 import '../../core/utils/duration_formatter.dart';
 
@@ -144,15 +145,16 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> with SingleTi
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Paste a direct link to an audio file you are allowed to download '
-                '(for example a free download offered by the artist).',
+            Text('Paste a link to a song file, or to a web page with songs or albums on it: '
+                'LocalWave finds the audio files on the page so you can pick which to download. '
+                'Only download music you are allowed to.',
                 style: AppTextStyles.bodySmallSecondary),
             const SizedBox(height: 12),
             TextField(
               controller: ctl,
               autofocus: true,
               keyboardType: TextInputType.url,
-              decoration: const InputDecoration(hintText: 'https://…/song.mp3'),
+              decoration: const InputDecoration(hintText: 'https://…'),
             ),
           ],
         ),
@@ -162,15 +164,51 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> with SingleTi
         ],
       ),
     );
-    final u = Uri.tryParse(url?.trim() ?? '');
-    if (u == null || !(u.scheme == 'http' || u.scheme == 'https') || u.host.isEmpty) {
-      if (url != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('That is not a valid link')));
-      }
+    if (url == null || url.trim().isEmpty || !mounted) return;
+    // Reading the page can take a few seconds.
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        backgroundColor: AppColors.card,
+        content: Row(
+          children: [
+            CircularProgressIndicator(color: AppColors.accent),
+            SizedBox(width: 20),
+            Expanded(child: Text('Looking for songs on this link…')),
+          ],
+        ),
+      ),
+    );
+    LinkResult? result;
+    String? error;
+    try {
+      result = await LinkResolver.resolve(url);
+    } catch (e) {
+      error = e.toString();
+    }
+    if (!mounted) return;
+    nav.pop(); // the progress dialog
+    if (error != null || result == null) {
+      messenger.showSnackBar(SnackBar(content: Text(error ?? 'Nothing found'), duration: const Duration(seconds: 6)));
       return;
     }
-    await DownloadManager.instance.addLink(u.toString());
-    _tabs.animateTo(1);
+    final r = result;
+    if (r.archiveRelease != null) {
+      nav.push(MaterialPageRoute<void>(builder: (_) => ReleaseScreen(release: r.archiveRelease!)));
+    } else if (r.fmaHits.isNotEmpty || r.files.length > 1) {
+      nav.push(MaterialPageRoute<void>(builder: (_) => LinkResultsScreen(result: r)));
+    } else if (r.files.length == 1) {
+      await DownloadManager.instance.addFiles(r.files);
+      _tabs.animateTo(1);
+    } else {
+      messenger.showSnackBar(const SnackBar(
+        content: Text('No songs found on this page. Open the album or song page itself and copy its link.'),
+        duration: Duration(seconds: 6),
+      ));
+    }
   }
 
   @override
@@ -627,4 +665,109 @@ Future<void> showDownloadSettings(BuildContext context) async {
       ),
     ),
   );
+}
+
+/// Songs found behind a pasted link: tick the ones to download.
+class LinkResultsScreen extends StatefulWidget {
+  final LinkResult result;
+  const LinkResultsScreen({super.key, required this.result});
+
+  @override
+  State<LinkResultsScreen> createState() => _LinkResultsScreenState();
+}
+
+class _LinkResultsScreenState extends State<LinkResultsScreen> {
+  late final Set<int> _picked = {for (var i = 0; i < widget.result.files.length; i++) i};
+
+  @override
+  void dispose() {
+    SongPreview.instance.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.result;
+    final files = r.files;
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: Text(r.pageTitle.isEmpty ? 'Songs on this page' : r.pageTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          if (files.isNotEmpty)
+            TextButton(
+              onPressed: () => setState(() {
+                if (_picked.length == files.length) {
+                  _picked.clear();
+                } else {
+                  _picked.addAll([for (var i = 0; i < files.length; i++) i]);
+                }
+              }),
+              child: Text(_picked.length == files.length ? 'None' : 'All'),
+            ),
+        ],
+      ),
+      body: r.fmaHits.isNotEmpty
+          ? ListView(
+              padding: const EdgeInsets.only(bottom: 100),
+              children: [for (final h in r.fmaHits) _SongHitTile(hit: h)],
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.only(bottom: 120),
+              itemCount: files.length + 1,
+              itemBuilder: (_, i) {
+                if (i == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Text('${files.length} audio files found', style: AppTextStyles.bodySmallSecondary),
+                  );
+                }
+                final f = files[i - 1];
+                return CheckboxListTile(
+                  value: _picked.contains(i - 1),
+                  activeColor: AppColors.accent,
+                  onChanged: (v) => setState(() => v == true ? _picked.add(i - 1) : _picked.remove(i - 1)),
+                  secondary: PreviewButton(
+                    url: f.url,
+                    onPressed: () async {
+                      if (!await SongPreview.instance.toggle(f.url) && context.mounted) {
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(const SnackBar(content: Text("Couldn't play the preview")));
+                      }
+                    },
+                  ),
+                  title: Text(f.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  subtitle: Text([if (f.artist.isNotEmpty) f.artist, f.ext.toUpperCase()].join(' · '),
+                      style: AppTextStyles.bodySmallSecondary),
+                );
+              },
+            ),
+      bottomNavigationBar: files.isEmpty
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.accent,
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  onPressed: _picked.isEmpty
+                      ? null
+                      : () async {
+                          final chosen = [for (final i in _picked.toList()..sort()) files[i]];
+                          await DownloadManager.instance.addFiles(chosen);
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text('Downloading ${chosen.length} song${chosen.length == 1 ? '' : 's'}')));
+                          Navigator.pop(context);
+                        },
+                  icon: const Icon(Icons.download_rounded),
+                  label: Text('Download ${_picked.length} song${_picked.length == 1 ? '' : 's'}'),
+                ),
+              ),
+            ),
+    );
+  }
 }

@@ -10,6 +10,7 @@ import '../../providers/media_provider.dart';
 import '../native_bridge.dart';
 import '../song_file_actions.dart';
 import 'free_music_sources.dart';
+import 'link_resolver.dart';
 
 enum DownloadState { waiting, downloading, converting, done, failed, cancelled }
 
@@ -124,6 +125,27 @@ class DownloadManager extends ChangeNotifier {
           sourceExt: dot > 0 ? last.substring(dot + 1).toLowerCase() : 'mp3',
           format: await format(),
         ));
+    notifyListeners();
+    _pump();
+  }
+
+  /// Queues audio files found behind a pasted link (web page or direct file).
+  Future<void> addFiles(List<PageAudio> files, {String album = ''}) async {
+    final fmt = await format();
+    for (final f in files) {
+      tasks.insert(
+          0,
+          DownloadTask(
+            title: f.title,
+            artist: f.artist,
+            album: album,
+            genre: '',
+            year: '',
+            url: f.url,
+            sourceExt: f.ext,
+            format: fmt,
+          ));
+    }
     notifyListeners();
     _pump();
   }

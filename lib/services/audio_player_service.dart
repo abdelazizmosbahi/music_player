@@ -67,10 +67,19 @@ class AudioPlayerService {
           duration: item.duration ?? Duration.zero,
           filePath: filePath,
           albumArtPath: albumArtPath,
-          dateAdded: DateTime.now(),
+          genre: item.extras?['genre'] as String? ?? '',
+          year: item.extras?['year'] as int? ?? 0,
+          playCount: item.extras?['playCount'] as int? ?? 0,
+          isFavorite: item.extras?['isFavorite'] as bool? ?? false,
+          dateAdded: item.extras?['dateAdded'] is int
+              ? DateTime.fromMillisecondsSinceEpoch(item.extras!['dateAdded'] as int)
+              : DateTime.now(),
         );
       }).distinct((a, b) =>
           a?.id == b?.id &&
+          a?.genre == b?.genre &&
+          a?.year == b?.year &&
+          a?.filePath == b?.filePath &&
           a?.title == b?.title &&
           a?.artist == b?.artist &&
           a?.album == b?.album &&

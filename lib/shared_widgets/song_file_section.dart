@@ -28,7 +28,12 @@ Future<Song?> moveSongToFolder(BuildContext context, WidgetRef ref, Song song) a
   try {
     final moved = await moveSongFile(ref, song, folder);
     messenger.showSnackBar(SnackBar(
-      content: Text('Moved to ${folder.replaceFirst('/storage/emulated/0', 'Internal storage')}'),
+      content: GestureDetector(
+        onTap: messenger.hideCurrentSnackBar, // tap the message to close it
+        child: Text('Moved to ${folder.replaceFirst('/storage/emulated/0', 'Internal storage')}'),
+      ),
+      persist: false,
+      duration: const Duration(seconds: 4),
       action: SnackBarAction(label: 'Open', onPressed: () => NativeBridge.openFolder(moved.filePath)),
     ));
     return moved;

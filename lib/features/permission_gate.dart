@@ -64,6 +64,8 @@ class _PermissionGateState extends ConsumerState<PermissionGate> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Text('Storage permission is required to access your music.'),
+            persist: false,
+            duration: const Duration(seconds: 6),
             action: SnackBarAction(
               label: 'Settings',
               textColor: AppColors.accent,

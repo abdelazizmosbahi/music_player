@@ -232,7 +232,7 @@ class FreeMusicCatalog {
     return [...fmaHits, ...byTitle, ...byArtist].take(80).toList();
   }
 
-  static Future<String> _getText(Uri uri) async {
+  static Future<String> getText(Uri uri) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10)
       ..userAgent = 'Mozilla/5.0 (Linux; Android 13) LocalWave';
@@ -248,7 +248,12 @@ class FreeMusicCatalog {
   /// Song search on freemusicarchive.org, matched to the albums on its
   /// Internet Archive mirror (downloadable without an FMA account).
   static Future<List<SongHit>> _fmaSongs(String query) async {
-    final html = await _getText(Uri.https('freemusicarchive.org', '/search', {'quicksearch': query}));
+    final html = await getText(Uri.https('freemusicarchive.org', '/search', {'quicksearch': query}));
+    return resolveFmaTracks(parseFmaTracks(html));
+  }
+
+  /// Songs listed on any freemusicarchive.org page (search, album, artist, song).
+  static List<({String title, String artist, String album})> parseFmaTracks(String html) {
     final found = <({String title, String artist, String album})>[];
     for (final m in RegExp(r"data-track-info='([^']*)'").allMatches(html)) {
       try {
@@ -259,6 +264,11 @@ class FreeMusicCatalog {
         found.add((title: _str(j['title']), artist: _str(j['artistName']), album: album));
       } catch (_) {}
     }
+    return found;
+  }
+
+  /// Finds FMA songs on its Internet Archive mirror (downloadable without login).
+  static Future<List<SongHit>> resolveFmaTracks(List<({String title, String artist, String album})> found) async {
     final hits = <SongHit>[];
     final byAlbum = <String, List<({String title, String artist, String album})>>{};
     for (final f in found) {

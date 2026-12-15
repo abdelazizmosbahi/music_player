@@ -545,6 +545,11 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
         'albumArtPath': song.albumArtPath,
         'artist': song.artist,
         'version': song.version,
+        'genre': song.genre,
+        'year': song.year,
+        'dateAdded': song.dateAdded.millisecondsSinceEpoch,
+        'playCount': song.playCount,
+        'isFavorite': song.isFavorite,
       },
     );
   }

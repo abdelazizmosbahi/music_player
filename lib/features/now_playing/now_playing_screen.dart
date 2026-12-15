@@ -505,17 +505,25 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
 
   void _showEqualizer() => showEqualizerSheet(context);
 
-  void _showMoreOptions(Song song) {
+  /// The library's copy of a song (has every detail: genre, year, plays…).
+  Song _full(Song song) =>
+      (ref.read(allSongsProvider).valueOrNull ?? const <Song>[]).where((s) => s.id == song.id).firstOrNull ?? song;
+
+  void _showMoreOptions(Song playing) {
+    final song = _full(playing);
     final audioService = ref.read(audioServiceProvider);
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
       builder: (_) => Container(
         decoration: const BoxDecoration(
           color: AppColors.card,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
         child: SafeArea(
+          child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -558,6 +566,16 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     builder: (_) => const SleepTimerScreen(),
                   ));
                 },
+              ),
+              Consumer(
+                builder: (_, r, __) => SwitchListTile(
+                  secondary: const Icon(Icons.smart_display_rounded),
+                  title: const Text('Music videos (YouTube)'),
+                  subtitle: const Text('Offer the official video in the player'),
+                  value: r.watch(featureProvider(Feature.musicVideos)),
+                  activeThumbColor: AppColors.accent,
+                  onChanged: (v) => AppFeatures.instance.set(Feature.musicVideos, v),
+                ),
               ),
               const Divider(height: 1),
               if (AppFeatures.isOn(Feature.editSongInfo))
@@ -622,6 +640,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               ),
               const SizedBox(height: 8),
             ],
+          ),
           ),
         ),
       ),
