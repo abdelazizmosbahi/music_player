@@ -12,7 +12,7 @@ import '../song_file_actions.dart';
 import 'free_music_sources.dart';
 import 'link_resolver.dart';
 
-enum DownloadState { waiting, downloading, converting, done, failed, cancelled }
+enum DownloadState { waiting, downloading, paused, converting, done, failed, cancelled }
 
 class DownloadTask {
   final String id;
@@ -26,6 +26,7 @@ class DownloadTask {
   String? error;
   String? savedPath;
   bool _cancel = false;
+  bool _pause = false;
 
   DownloadTask({
     required this.title,
@@ -39,7 +40,11 @@ class DownloadTask {
     this.coverUrl,
   }) : id = '${DateTime.now().microsecondsSinceEpoch}_${url.hashCode}';
 
-  bool get active => state == DownloadState.waiting || state == DownloadState.downloading || state == DownloadState.converting;
+  bool get active =>
+      state == DownloadState.waiting ||
+      state == DownloadState.downloading ||
+      state == DownloadState.paused ||
+      state == DownloadState.converting;
 }
 
 /// Downloads songs in the background (keeps going when you leave the screen),
@@ -152,13 +157,44 @@ class DownloadManager extends ChangeNotifier {
 
   void cancel(DownloadTask t) {
     t._cancel = true;
-    if (t.state == DownloadState.waiting) t.state = DownloadState.cancelled;
+    if (t.state == DownloadState.waiting || t.state == DownloadState.paused) {
+      t.state = DownloadState.cancelled;
+      _deletePart(t);
+    }
     notifyListeners();
+  }
+
+  /// Pauses a download; the part already downloaded is kept.
+  void pause(DownloadTask t) {
+    if (t.state == DownloadState.waiting) {
+      t.state = DownloadState.paused;
+    } else if (t.state == DownloadState.downloading) {
+      t._pause = true; // the download loop stops and marks it paused
+    }
+    notifyListeners();
+  }
+
+  /// Resumes a paused download from where it stopped.
+  void resume(DownloadTask t) {
+    if (t.state != DownloadState.paused) return;
+    t
+      .._pause = false
+      ..state = DownloadState.waiting;
+    notifyListeners();
+    _pump();
+  }
+
+  Future<void> _deletePart(DownloadTask t) async {
+    try {
+      final f = File('${(await getTemporaryDirectory()).path}/dl_${t.id}.${t.sourceExt}');
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
   }
 
   void retry(DownloadTask t) {
     t
       .._cancel = false
+      .._pause = false
       ..state = DownloadState.waiting
       ..error = null
       ..progress = 0;
@@ -203,17 +239,30 @@ class DownloadManager extends ChangeNotifier {
       tmp = File('${cache.path}/dl_${t.id}.${t.sourceExt}');
       final client = HttpClient()..userAgent = 'LocalWave music player';
       try {
-        final res = await (await client.getUrl(Uri.parse(t.url))).close();
-        if (res.statusCode != 200) throw 'Server answered ${res.statusCode}';
+        // Resume a paused download: ask only for the missing part.
+        final have = await tmp.exists() ? await tmp.length() : 0;
+        final req = await client.getUrl(Uri.parse(t.url));
+        if (have > 0) req.headers.set(HttpHeaders.rangeHeader, 'bytes=$have-');
+        final res = await req.close();
+        final resumed = have > 0 && res.statusCode == 206;
+        if (res.statusCode != 200 && !resumed) {
+          if (res.statusCode == 416 && have > 0) {
+            await res.drain<void>(); // already complete
+          } else {
+            throw 'Server answered ${res.statusCode}';
+          }
+        }
         final type = res.headers.contentType?.mimeType ?? '';
         if (type.startsWith('text/')) throw 'This link is a web page, not an audio file';
-        final total = res.contentLength;
-        var got = 0;
-        final sink = tmp.openWrite();
+        final start = resumed ? have : 0; // 200 = the site can't resume: start over
+        final total = res.statusCode == 416 ? have : (res.contentLength < 0 ? -1 : start + res.contentLength);
+        var got = start;
+        final sink = tmp.openWrite(mode: resumed ? FileMode.append : FileMode.write);
         var lastNotify = DateTime.now();
         try {
           await for (final chunk in res) {
             if (t._cancel) throw const _Cancelled();
+            if (t._pause) throw const _Paused();
             sink.add(chunk);
             got += chunk.length;
             if (total > 0 && DateTime.now().difference(lastNotify).inMilliseconds > 250) {
@@ -273,6 +322,8 @@ class DownloadManager extends ChangeNotifier {
       }
       t.state = DownloadState.done;
       _scheduleRescan();
+    } on _Paused {
+      t.state = DownloadState.paused; // the part file is kept for resuming
     } on _Cancelled {
       t.state = DownloadState.cancelled;
     } catch (e) {
@@ -280,7 +331,7 @@ class DownloadManager extends ChangeNotifier {
         ..state = DownloadState.failed
         ..error = e is SocketException ? 'No internet connection' : e.toString();
     } finally {
-      if (tmp != null && await tmp.exists()) {
+      if (tmp != null && t.state != DownloadState.paused && await tmp.exists()) {
         try {
           await tmp.delete();
         } catch (_) {}
@@ -313,6 +364,10 @@ class DownloadManager extends ChangeNotifier {
     _rescan?.cancel();
     _rescan = Timer(Duration(seconds: activeCount == 0 ? 2 : 8), () => rescanInBackground());
   }
+}
+
+class _Paused implements Exception {
+  const _Paused();
 }
 
 class _Cancelled implements Exception {

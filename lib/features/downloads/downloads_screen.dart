@@ -513,15 +513,37 @@ class _DownloadList extends ConsumerWidget {
     }
     return Column(
       children: [
-        if (tasks.any((t) => !t.active))
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: dm.clearFinished,
-              icon: const Icon(Icons.clear_all_rounded),
-              label: const Text('Clear finished'),
-            ),
-          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            if (tasks.any((t) => t.state == DownloadState.downloading || t.state == DownloadState.waiting))
+              TextButton.icon(
+                onPressed: () {
+                  for (final t in tasks) {
+                    if (t.state == DownloadState.downloading || t.state == DownloadState.waiting) dm.pause(t);
+                  }
+                },
+                icon: const Icon(Icons.pause_rounded),
+                label: const Text('Pause all'),
+              ),
+            if (tasks.any((t) => t.state == DownloadState.paused))
+              TextButton.icon(
+                onPressed: () {
+                  for (final t in tasks.reversed) {
+                    if (t.state == DownloadState.paused) dm.resume(t);
+                  }
+                },
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: const Text('Resume all'),
+              ),
+            if (tasks.any((t) => !t.active))
+              TextButton.icon(
+                onPressed: dm.clearFinished,
+                icon: const Icon(Icons.clear_all_rounded),
+                label: const Text('Clear finished'),
+              ),
+          ],
+        ),
         Expanded(
           child: ListView.builder(
             padding: const EdgeInsets.only(bottom: 100),
@@ -531,6 +553,7 @@ class _DownloadList extends ConsumerWidget {
               final status = switch (t.state) {
                 DownloadState.waiting => 'Waiting…',
                 DownloadState.downloading => 'Downloading ${(t.progress * 100).round()}%',
+                DownloadState.paused => 'Paused${t.progress > 0 ? ' at ${(t.progress * 100).round()}%' : ''}',
                 DownloadState.converting => 'Converting to ${t.format.label}…',
                 DownloadState.done => 'Saved · ${prettyFolder(t.savedPath ?? '')}',
                 DownloadState.failed => 'Failed: ${t.error}',
@@ -541,6 +564,15 @@ class _DownloadList extends ConsumerWidget {
                   DownloadState.done => const Icon(Icons.check_circle_rounded, color: AppColors.accent),
                   DownloadState.failed => const Icon(Icons.error_rounded, color: AppColors.error),
                   DownloadState.cancelled => const Icon(Icons.cancel_rounded, color: AppColors.textTertiary),
+                  DownloadState.paused => SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 3,
+                        color: AppColors.textTertiary,
+                        value: t.progress > 0 ? t.progress : 0,
+                      ),
+                    ),
                   _ => SizedBox(
                       width: 24,
                       height: 24,
@@ -560,10 +592,27 @@ class _DownloadList extends ConsumerWidget {
                       color: t.state == DownloadState.failed ? AppColors.error : null),
                 ),
                 trailing: t.active
-                    ? IconButton(
-                        tooltip: 'Cancel',
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => dm.cancel(t),
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (t.state == DownloadState.paused)
+                            IconButton(
+                              tooltip: 'Resume',
+                              icon: const Icon(Icons.play_arrow_rounded, color: AppColors.accent),
+                              onPressed: () => dm.resume(t),
+                            )
+                          else if (t.state == DownloadState.downloading || t.state == DownloadState.waiting)
+                            IconButton(
+                              tooltip: 'Pause',
+                              icon: const Icon(Icons.pause_rounded),
+                              onPressed: () => dm.pause(t),
+                            ),
+                          IconButton(
+                            tooltip: 'Cancel',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => dm.cancel(t),
+                          ),
+                        ],
                       )
                     : t.state == DownloadState.done
                         ? IconButton(
