@@ -8,6 +8,9 @@ enum Feature {
   // Player
   lyrics('Lyrics', 'Lyric line under the cover, Lyrics button, lyrics in the notification and lock screen',
       Icons.lyrics_rounded, 'Player'),
+  lockProgress('Progress on the lock screen',
+      'For songs without lyrics, the lock screen and notification show the time and a progress bar',
+      Icons.linear_scale_rounded, 'Player'),
   musicVideos('Music videos (YouTube)', 'Offer to play the official video in place of the cover',
       Icons.smart_display_rounded, 'Player'),
   songStories('Song stories', 'Facts about the song shown over the cover', Icons.auto_stories_rounded, 'Player'),

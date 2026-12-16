@@ -37,8 +37,17 @@ class LockScreenLyrics {
     });
 
     var lyricsOn = AppFeatures.isOn(Feature.lyrics);
+    var progressOn = AppFeatures.isOn(Feature.lockProgress);
     _featuresUnsub = AppFeatures.instance.addListener((f) {
       final now = f[Feature.lyrics] ?? true;
+      final prog = f[Feature.lockProgress] ?? true;
+      if (prog != progressOn) {
+        progressOn = prog;
+        _lastIndex = -2;
+        _lastSecond = -1;
+        if (!prog) _handler.setLyricLine(null);
+        _onPosition(_handler.player.position);
+      }
       if (now == lyricsOn) return;
       lyricsOn = now;
       now ? _reload() : _onPosition(_handler.player.position); // off: clears the line
@@ -82,14 +91,37 @@ class LockScreenLyrics {
     _onPosition(_handler.player.position);
   }
 
+  int _lastSecond = -1;
+
+  static String _fmt(Duration d) {
+    final s = d.inSeconds;
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  /// "1:23 ━━━━━━────── 3:45 · Artist" in place of the lyric line.
+  void _showProgress(Duration pos) {
+    final dur = _handler.player.duration ?? _handler.currentSong?.duration;
+    if (dur == null || dur.inSeconds <= 0) return;
+    final sec = pos.inSeconds;
+    if (sec == _lastSecond && _lastIndex == -3) return; // once per second
+    _lastSecond = sec;
+    _lastIndex = -3;
+    const cells = 12;
+    final done = (pos.inMilliseconds / dur.inMilliseconds * cells).clamp(0, cells).round();
+    final bar = '━' * done + '─' * (cells - done);
+    final artist = _handler.currentSong?.artist ?? '';
+    final who = artist.isEmpty || artist.toLowerCase().contains('unknown') ? '' : ' · $artist';
+    _handler.setLyricLine('${_fmt(pos)} $bar ${_fmt(dur)}$who');
+  }
+
   void _onPosition(Duration pos) {
-    if (!LyricsSettingsNotifier.instance.current.notificationLyrics || !AppFeatures.isOn(Feature.lyrics)) {
-      if (_lastIndex != -2) _handler.setLyricLine(null);
-      _lastIndex = -2;
-      return;
-    }
-    if (!_lyrics.synced || _lyrics.isEmpty) {
-      if (_lastIndex != -1) {
+    final lyricsAllowed =
+        LyricsSettingsNotifier.instance.current.notificationLyrics && AppFeatures.isOn(Feature.lyrics);
+    if (!lyricsAllowed || !_lyrics.synced || _lyrics.isEmpty) {
+      // No lyric line to show: the time and a progress bar instead.
+      if (AppFeatures.isOn(Feature.lockProgress)) {
+        _showProgress(pos);
+      } else if (_lastIndex != -1) {
         _lastIndex = -1;
         _handler.setLyricLine(null);
       }
