@@ -725,6 +725,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                 onTap: () async {
                                   final result = await FilePicker.platform.pickFiles(
                                     type: FileType.image,
+                                    // 0 = no compressed copy saved into Pictures (gallery)
+                                    compressionQuality: 0,
                                   );
                                   if (result != null && result.files.single.path != null) {
                                     setSheetState(() => pickedArtPath = result.files.single.path);

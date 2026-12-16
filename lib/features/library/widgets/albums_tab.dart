@@ -70,7 +70,7 @@ class AlbumsTab extends ConsumerWidget {
                           child: AlbumArtDisplay(
                             key: ValueKey('album_${album.id}'),
                             artPath: album.albumArtPath,
-                            songId: album.songs.isNotEmpty ? int.tryParse(album.songs.first.id) : null,
+                            songId: int.tryParse(album.coverSong?.id ?? ''),
                             title: album.title,
                             size: box.maxWidth,
                             borderRadius: 8,

@@ -17,6 +17,11 @@ class Album {
 
   int get songCount => songs.length;
 
+  /// The song whose cover stands for the album: one with a cover set in the
+  /// app (the album's custom cover) if any, else the first track.
+  Song? get coverSong =>
+      songs.where((s) => s.albumArtPath != null && s.albumArtPath == albumArtPath).firstOrNull ?? songs.firstOrNull;
+
   Duration get totalDuration {
     return songs.fold(Duration.zero, (sum, song) => sum + song.duration);
   }

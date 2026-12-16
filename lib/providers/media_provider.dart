@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../shared_widgets/album_art_placeholder.dart' show CustomCovers;
 import '../data/models/song.dart';
 import '../data/repositories/media_repository.dart';
 import '../data/repositories/favorites_repository.dart';
@@ -88,7 +89,9 @@ final repeatModeProvider = StreamProvider<TrackRepeatMode>((ref) {
 
 final allSongsProvider = FutureProvider<List<Song>>((ref) async {
   final repo = ref.watch(mediaRepositoryProvider);
-  return repo.getAllSongs();
+  final songs = await repo.getAllSongs();
+  CustomCovers.setAll(songs); // covers set in the app show everywhere
+  return songs;
 });
 
 final recentlyAddedProvider = FutureProvider<List<Song>>((ref) async {

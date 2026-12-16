@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/media_provider.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_text_styles.dart';
 import '../core/utils/duration_formatter.dart';
@@ -8,7 +10,7 @@ import 'album_art_placeholder.dart';
 import 'version_badge.dart';
 import 'artist_credit_text.dart';
 
-class SongTile extends StatelessWidget {
+class SongTile extends ConsumerWidget {
   final Song song;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -39,9 +41,13 @@ class SongTile extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Every list highlights the song that is playing.
+    final isPlaying =
+        this.isPlaying || ref.watch(currentSongProvider.select((a) => a.valueOrNull?.id == song.id));
     final tile = Material(
-      color: Colors.transparent,
+      color: isPlaying ? AppColors.accent.withValues(alpha: 0.10) : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
@@ -94,6 +100,10 @@ class SongTile extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (isPlaying) ...[
+                          const SizedBox(width: 6),
+                          const Icon(Icons.graphic_eq_rounded, color: AppColors.accent, size: 16),
+                        ],
                         if (song.version.isNotEmpty) ...[
                           const SizedBox(width: 6),
                           VersionBadge(song.version, fontSize: 9),

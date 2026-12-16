@@ -1,3 +1,6 @@
+import '../../core/back_dispatcher.dart';
+import '../../shared_widgets/song_selection.dart';
+import '../../data/models/song.dart';
 import '../playlists/add_to_playlist_sheet.dart';
 import '../../services/app_features.dart';
 import '../downloads/downloads_screen.dart';
@@ -19,20 +22,31 @@ import 'song_list_screen.dart';
 
 /// Home with a "back to top" button that appears after scrolling down the
 /// song list, so Quick Access & co. are one tap away.
-class HomeScreen extends StatefulWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _scroll = ScrollController();
   bool _showTop = false;
+  Object? _backToken;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Back leaves select mode first.
+      _backToken = BackDispatcher.register(context, () {
+        final sel = ref.read(songSelectionProvider(homeSelectionKey));
+        if (!sel.active) return false;
+        sel.clear();
+        return true;
+      });
+    });
     _scroll.addListener(() {
       final show = _scroll.offset > 700;
       if (show != _showTop) setState(() => _showTop = show);
@@ -41,15 +55,21 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    if (_backToken != null) BackDispatcher.unregister(_backToken!);
     _scroll.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
+    final sel = ref.watch(songSelectionProvider(homeSelectionKey));
+    final pool = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
+    return SongPickArea(
+      selection: sel,
+      pool: pool,
+      child: Stack(
       children: [
-        _HomeContent(controller: _scroll),
+        _HomeContent(controller: _scroll, selection: sel),
         Positioned(
           right: 16,
           bottom: 96, // above the mini player
@@ -72,13 +92,15 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ],
+    ),
     );
   }
 }
 
 class _HomeContent extends ConsumerWidget {
   final ScrollController controller;
-  const _HomeContent({required this.controller});
+  final SongSelection selection;
+  const _HomeContent({required this.controller, required this.selection});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -181,8 +203,13 @@ class _HomeContent extends ConsumerWidget {
 
             if (ref.watch(featureProvider(Feature.homeAllSongs))) ...[
             // All Songs Section
-            const SliverToBoxAdapter(
-              child: _SectionHeader(title: 'All Songs'),
+            SliverToBoxAdapter(
+              child: Row(
+                children: [
+                  const Expanded(child: _SectionHeader(title: 'All Songs')),
+                  Padding(padding: const EdgeInsets.only(right: 12), child: SelectButton(selection)),
+                ],
+              ),
             ),
 
             // Song list
@@ -196,11 +223,20 @@ class _HomeContent extends ConsumerWidget {
                 return SliverList(
                   delegate: SliverChildBuilderDelegate(
                     (context, index) {
+                      final song = songs[index];
                       return SongTile(
-                        song: songs[index],
-                        onLongPress: () => showAddToPlaylistSheet(context, ref, [songs[index]]),
+                        song: song,
+                        // Long-press starts selecting (or adds to a playlist when multi-select is off).
+                        onLongPress: () => AppFeatures.isOn(Feature.multiSelect)
+                            ? selection.toggle(song)
+                            : showAddToPlaylistSheet(context, ref, [song]),
+                        leading: selection.active ? selectionTick(selection.ids.contains(song.id)) : null,
                         index: index,
                         onTap: () {
+                          if (selection.active) {
+                            selection.toggle(song);
+                            return;
+                          }
                           ref.read(audioServiceProvider).playSong(
                             songs[index],
                             fromList: songs,

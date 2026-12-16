@@ -1,3 +1,4 @@
+import '../services/song_file_actions.dart';
 import 'package:flutter/material.dart';
 import '../services/app_features.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -60,6 +61,9 @@ class SongSelection extends ChangeNotifier {
 
 /// Selection keys of the Library tabs (Back clears them first).
 const librarySelectionKeys = ['library_search', 'tab_albums', 'tab_artists', 'tab_folders'];
+
+/// Selection key of Home's "All songs" list.
+const homeSelectionKey = 'home';
 
 /// Library tab body + the selection bar floating above the mini player.
 /// [pool] = every song that can be picked (normally the whole library).
@@ -153,8 +157,13 @@ class SelectionBottomBar extends ConsumerWidget {
         child: Row(
           children: [
             IconButton(onPressed: selection.clear, icon: const Icon(Icons.close_rounded)),
-            Text('${picked.length} selected', style: AppTextStyles.labelLarge),
-            const Spacer(),
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text('${picked.length} selected', style: AppTextStyles.labelLarge),
+              ),
+            ),
             IconButton(
               tooltip: 'Select all',
               onPressed: () => selection.toggleAll(songs),
@@ -203,6 +212,16 @@ class SelectionBottomBar extends ConsumerWidget {
                         selection.clear();
                       },
                 icon: const Icon(Icons.playlist_remove_rounded, color: AppColors.error),
+              )
+            else if (ref.watch(featureProvider(Feature.deleteSong)))
+              IconButton(
+                tooltip: 'Delete from phone',
+                onPressed: none
+                    ? null
+                    : () async {
+                        if (await confirmAndDeleteSongs(context, ref, picked) > 0) selection.clear();
+                      },
+                icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error),
               ),
           ],
         ),

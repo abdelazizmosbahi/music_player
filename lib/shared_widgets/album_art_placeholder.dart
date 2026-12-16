@@ -1,9 +1,39 @@
 import 'dart:collection';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import '../core/theme/app_colors.dart';
+import '../data/models/song.dart';
+
+/// Covers set in LocalWave (Edit song info, Fix info, album cover). They win
+/// over Android's media index, which keeps showing the old picture.
+class CustomCovers {
+  CustomCovers._();
+  static final Map<int, String> _paths = {};
+
+  static String? of(int id) => _paths[id];
+
+  static void set(int id, String? path) {
+    final p = (path == null || path.isEmpty || path.startsWith('content:')) ? null : path;
+    if (_paths[id] == p) return;
+    if (p == null) {
+      _paths.remove(id);
+    } else {
+      _paths[id] = p;
+    }
+    ArtworkCache.forget(id);
+  }
+
+  /// Called whenever the song list is (re)loaded.
+  static void setAll(List<Song> songs) {
+    for (final s in songs) {
+      final id = int.tryParse(s.id);
+      if (id != null) set(id, s.albumArtPath);
+    }
+  }
+}
 
 /// App-wide memory cache of small cover images. Each cover is asked from
 /// Android once; afterwards it shows instantly (no re-query on every rebuild,
@@ -19,8 +49,23 @@ class ArtworkCache {
 
   /// Drop a song's cached thumbnail (after its cover was changed).
   static void forget(int id) {
+    final had = _cache.containsKey(id);
     _cache.remove(id);
     _inflight.remove(id);
+    if (had) changes.value++;
+  }
+
+  /// Bumped when a cached cover is dropped, so visible tiles reload it.
+  static final changes = ValueNotifier<int>(0);
+
+  static Future<Uint8List?> _custom(int id) async {
+    final p = CustomCovers.of(id);
+    if (p == null) return null;
+    try {
+      final f = File(p);
+      if (await f.exists()) return await f.readAsBytes();
+    } catch (_) {}
+    return null;
   }
 
   static Uint8List? peek(int id) {
@@ -32,8 +77,8 @@ class ArtworkCache {
 
   static Future<Uint8List?> load(int id) {
     if (_cache.containsKey(id)) return Future.value(peek(id));
-    return _inflight[id] ??= _query
-        .queryArtwork(id, ArtworkType.AUDIO, size: 200, quality: 85)
+    return _inflight[id] ??= _custom(id)
+        .then<Uint8List?>((c) async => c ?? await _query.queryArtwork(id, ArtworkType.AUDIO, size: 200, quality: 85))
         .then<Uint8List?>((b) => (b == null || b.isEmpty) ? null : b)
         .catchError((_) => null)
         .then((b) {
@@ -72,7 +117,22 @@ class _AlbumArtPlaceholderState extends State<AlbumArtPlaceholder> {
   @override
   void initState() {
     super.initState();
+    ArtworkCache.changes.addListener(_onCoversChanged);
     _resolve();
+  }
+
+  @override
+  void dispose() {
+    ArtworkCache.changes.removeListener(_onCoversChanged);
+    super.dispose();
+  }
+
+  void _onCoversChanged() {
+    final id = widget.songId;
+    if (id == null || ArtworkCache.has(id)) return;
+    ArtworkCache.load(id).then((b) {
+      if (mounted && _for == id) setState(() => _bytes = b);
+    });
   }
 
   @override

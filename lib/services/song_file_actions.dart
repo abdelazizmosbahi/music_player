@@ -232,3 +232,71 @@ Future<String> restoreOriginalInfo(WidgetRef ref, Song song) async {
   await SongInfoBackup.remove(song.id);
   return where;
 }
+
+/// Gives every song of an album the same cover (in the app and in each
+/// file). [onProgress] gets the number of songs done. Returns how many files
+/// got the cover written into them.
+Future<int> setAlbumCover(WidgetRef ref, List<Song> songs, String imagePath,
+    {void Function(int done)? onProgress}) async {
+  var inFiles = 0;
+  for (var i = 0; i < songs.length; i++) {
+    final where = await saveSongEdits(ref, songs[i], songs[i], newArtSource: imagePath);
+    if (where == 'in the song file') inFiles++;
+    onProgress?.call(i + 1);
+  }
+  return inFiles;
+}
+
+/// Deletes several songs after one confirmation. Returns how many were deleted.
+Future<int> confirmAndDeleteSongs(BuildContext context, WidgetRef ref, List<Song> songs) async {
+  if (songs.isEmpty) return 0;
+  if (songs.length == 1) return await confirmAndDeleteSong(context, ref, songs.single) ? 1 : 0;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: AppColors.card,
+      icon: const Icon(Icons.delete_forever_rounded, color: AppColors.error, size: 32),
+      title: Text('Delete ${songs.length} songs?'),
+      content: Text(
+        '${songs.take(5).map((s) => '• ${s.title}').join('\n')}'
+        '${songs.length > 5 ? '\n…and ${songs.length - 5} more' : ''}\n\n'
+        'These files will be permanently deleted from your phone and removed from your playlists. '
+        'This can\'t be undone.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text('Delete ${songs.length}'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return 0;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (!await ensureMusicFileAccess()) {
+    messenger?.showSnackBar(const SnackBar(content: Text('LocalWave needs "All files access" to delete songs')));
+    return 0;
+  }
+  var deleted = 0;
+  String? firstError;
+  for (final song in songs) {
+    try {
+      await NativeBridge.deleteSong(song.id, song.filePath);
+      await ref.read(audioServiceProvider).removeSongEverywhere(song.id);
+      await ref.read(mediaRepositoryProvider).deleteSong(song.id);
+      await SongInfoBackup.remove(song.id);
+      deleted++;
+    } catch (e) {
+      firstError ??= e is PlatformException ? e.message : '$e';
+    }
+  }
+  refreshAllData(ref);
+  messenger?.showSnackBar(SnackBar(
+    content: Text(deleted == songs.length
+        ? 'Deleted $deleted songs'
+        : 'Deleted $deleted of ${songs.length} songs${firstError == null ? '' : ' ($firstError)'}'),
+  ));
+  return deleted;
+}

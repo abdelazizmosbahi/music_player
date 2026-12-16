@@ -17,7 +17,7 @@ final playlistCoverProvider = FutureProvider.family<String?, String>((ref, playl
 
 /// Lets the user pick an image as the playlist's cover.
 Future<bool> pickPlaylistCover(WidgetRef ref, String playlistId) async {
-  final res = await FilePicker.platform.pickFiles(type: FileType.image);
+  final res = await FilePicker.platform.pickFiles(type: FileType.image, compressionQuality: 0);
   final src = res?.files.single.path;
   if (src == null) return false;
   final dir = Directory('${(await getApplicationDocumentsDirectory()).path}/playlist_covers');

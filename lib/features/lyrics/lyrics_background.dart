@@ -6,7 +6,7 @@ import '../../data/models/song.dart';
 import '../../services/dynamic_color_service.dart';
 import '../player_theme/player_theme.dart';
 import 'cover_color.dart';
-import '../../shared_widgets/album_art_placeholder.dart' show ArtworkCache;
+import '../../shared_widgets/album_art_placeholder.dart' show ArtworkCache, CustomCovers;
 
 /// Call after a song's cover changes: drops every cached copy of the old
 /// cover (bytes, colors, decoded images) so all screens show the new one.
@@ -16,7 +16,10 @@ void refreshCoverArt(WidgetRef ref, Song song, {String? oldArtPath}) {
   ref.invalidate(coverToneProvider(song));
   if (oldArtPath != null) FileImage(File(oldArtPath)).evict();
   final id = int.tryParse(song.id);
-  if (id != null) ArtworkCache.forget(id);
+  if (id != null) {
+    CustomCovers.set(id, song.albumArtPath);
+    ArtworkCache.forget(id);
+  }
   PaintingBinding.instance.imageCache
     ..clear()
     ..clearLiveImages();
