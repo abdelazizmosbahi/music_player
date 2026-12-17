@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../core/constants.dart';
 import '../models/song.dart';
+import '../../services/native_bridge.dart';
 
 class LocalMediaScanner {
   final OnAudioQuery _audioQuery = OnAudioQuery();
@@ -45,11 +46,27 @@ class LocalMediaScanner {
         uriType: UriType.EXTERNAL,
       );
 
-      return songs
-          .where((audio) => _isSupportedFormat(audio.data))
-          .where(_isRealMusic)
-          .map<Song>(_mapToSong)
-          .toList();
+      final usable = songs.where((a) => _isSupportedFormat(a.data) && !_isSystemSound(a)).toList();
+      // Android sometimes can't read a new file's length (duration empty):
+      // measure those ourselves instead of dropping them as "too short".
+      final unknown = [for (final a in usable) if ((a.duration ?? 0) <= 0) a.data];
+      final probed = await NativeBridge.probeDurations(unknown);
+      final out = <Song>[];
+      for (final a in usable) {
+        var ms = a.duration ?? 0;
+        if (ms <= 0) {
+          final p = probed[a.data] ?? -1;
+          if (p > 0) ms = p;
+          if (p < 0) {
+            out.add(_mapToSong(a)); // couldn't measure: keep it, the player finds the length
+            continue;
+          }
+        }
+        if (ms < 20000) continue; // shorter than 20s: not a song
+        final s = _mapToSong(a);
+        out.add(ms == (a.duration ?? 0) ? s : s.copyWith(duration: Duration(milliseconds: ms)));
+      }
+      return out;
     } catch (e) {
       return [];
     }
@@ -130,15 +147,14 @@ class LocalMediaScanner {
     return songs;
   }
 
-  /// Excludes notification sounds, ringtones, alarms and tiny clips.
-  bool _isRealMusic(SongModel audio) {
+  /// Notification sounds, ringtones, alarms.
+  bool _isSystemSound(SongModel audio) {
     if (audio.isNotification == true || audio.isRingtone == true || audio.isAlarm == true) {
-      return false;
+      return true;
     }
     final path = audio.data.toLowerCase();
     const systemFolders = ['/notifications/', '/ringtones/', '/alarms/', '/ui/', '/audio/ui/'];
-    if (systemFolders.any(path.contains)) return false;
-    return (audio.duration ?? 0) >= 20000; // shorter than 20s: not a song
+    return systemFolders.any(path.contains);
   }
 
   /// Checks if a file path has a supported audio extension.

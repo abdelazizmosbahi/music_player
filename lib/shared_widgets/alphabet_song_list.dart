@@ -7,6 +7,7 @@ import '../core/theme/app_text_styles.dart';
 import '../data/models/song.dart';
 import 'song_selection.dart';
 import 'song_tile.dart';
+import 'letter_bar.dart';
 
 const double kSongTileHeight = 64;
 const double kLetterHeaderHeight = 32;
@@ -107,19 +108,27 @@ class _AlphabetSongListState extends State<AlphabetSongList> {
     var y = widget.headerExtent;
     String? current;
     for (var i = 0; i < widget.songs.length; i++) {
+      final l = sectionLetter(widget.songs[i].title);
       if (widget.letters) {
-        final l = sectionLetter(widget.songs[i].title);
         if (l != current) {
           current = l;
           rows.add(_Row.header(l));
-          offsets[l] = y;
-          letters.add(l);
+          if (!offsets.containsKey(l)) {
+            offsets[l] = y;
+            letters.add(l);
+          }
           y += kLetterHeaderHeight;
         }
+      } else if (!offsets.containsKey(l)) {
+        // Not sorted A–Z (e.g. a playlist in its own order): a letter jumps
+        // to the first song starting with it.
+        offsets[l] = y;
+        letters.add(l);
       }
       rows.add(_Row.song(i));
       y += kSongTileHeight;
     }
+    if (!widget.letters) letters.sort((a, b) => a == '#' ? -1 : (b == '#' ? 1 : a.compareTo(b)));
     _rows = rows;
     _offsets = offsets;
     _letters = letters;
@@ -130,6 +139,11 @@ class _AlphabetSongListState extends State<AlphabetSongList> {
     if (!_scroll.hasClients) return;
     _showTop.value = _scroll.offset > 700;
     if (_letters.isEmpty) return;
+    if (!widget.letters) {
+      final i = ((_scroll.offset - widget.headerExtent) / kSongTileHeight).floor();
+      if (i >= 0 && i < widget.songs.length) _scrollLetter.value = sectionLetter(widget.songs[i].title);
+      return;
+    }
     final y = _scroll.offset + 1;
     var lo = 0, hi = _letters.length - 1, found = 0;
     while (lo <= hi) {
@@ -154,7 +168,7 @@ class _AlphabetSongListState extends State<AlphabetSongList> {
   Widget build(BuildContext context) {
     _layout();
     final hasHeader = widget.header != null;
-    final showBar = widget.letters && _letters.length > 1;
+    final showBar = _letters.length > 1;
     final sel = widget.selection;
 
     Widget list = ListView.builder(
@@ -213,16 +227,19 @@ class _AlphabetSongListState extends State<AlphabetSongList> {
             right: 2,
             top: (hasHeader ? 0 : 4),
             bottom: 140,
-            child: ValueListenableBuilder<String?>(
-              valueListenable: _scrollLetter,
-              builder: (_, scrollLetter, __) => AlphabetBar(
-                letters: _letters,
-                active: _dragLetter ?? scrollLetter,
-                onLetter: (l) {
-                  setState(() => _dragLetter = l);
-                  _jumpTo(l);
-                },
-                onEnd: () => setState(() => _dragLetter = null),
+            child: AutoHideOnScroll(
+              controller: _scroll,
+              child: ValueListenableBuilder<String?>(
+                valueListenable: _scrollLetter,
+                builder: (_, scrollLetter, __) => AlphabetBar(
+                  letters: _letters,
+                  active: _dragLetter ?? scrollLetter,
+                  onLetter: (l) {
+                    setState(() => _dragLetter = l);
+                    _jumpTo(l);
+                  },
+                  onEnd: () => setState(() => _dragLetter = null),
+                ),
               ),
             ),
           ),

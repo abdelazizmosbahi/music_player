@@ -140,6 +140,18 @@ class NativeBridge {
     });
   }
 
+  /// Lengths in ms of audio files (-1 = unreadable), for files Android's
+  /// index has no duration for.
+  static Future<Map<String, int>> probeDurations(List<String> paths) async {
+    if (paths.isEmpty) return const {};
+    try {
+      final r = await _channel.invokeMethod<Map<dynamic, dynamic>>('probeDurations', {'paths': paths});
+      return {for (final e in (r ?? const {}).entries) e.key as String: (e.value as num).toInt()};
+    } catch (_) {
+      return const {};
+    }
+  }
+
   /// Deletes a song file from the phone. Throws [PlatformException] on failure.
   static Future<void> deleteSong(String id, String path) =>
       _channel.invokeMethod<bool>('deleteSong', {'id': id, 'path': path});

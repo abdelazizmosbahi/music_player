@@ -1,3 +1,4 @@
+import '../../data/models/song.dart';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import '../../services/song_file_actions.dart';
@@ -45,6 +46,11 @@ class AlbumDetailScreen extends ConsumerWidget {
             ),
             actions: [
               SelectButton(sel),
+              IconButton(
+                tooltip: 'Edit album info',
+                onPressed: () => _editAlbum(context, ref),
+                icon: const Icon(Icons.edit_rounded),
+              ),
               IconButton(
                 tooltip: 'Change album cover',
                 onPressed: () => _changeCover(context, ref),
@@ -101,6 +107,119 @@ class AlbumDetailScreen extends ConsumerWidget {
       ),
     ),
     );
+  }
+
+  /// Edit the album's info (title, artist, year, genre) for all its songs.
+  Future<void> _editAlbum(BuildContext context, WidgetRef ref) async {
+    final songs = album.songs;
+    if (songs.isEmpty) return;
+    String common(String Function(Song s) f) {
+      final v = f(songs.first);
+      return songs.every((s) => f(s) == v) ? v : '';
+    }
+
+    final title = TextEditingController(text: album.title);
+    final artist = TextEditingController(text: common((s) => s.artist));
+    final year = TextEditingController(text: common((s) => s.year > 0 ? '${s.year}' : ''));
+    final genre = TextEditingController(text: common((s) => s.genre));
+    final mixedArtist = artist.text.isEmpty;
+    InputDecoration deco(String label, {String? hint}) => InputDecoration(
+          labelText: label,
+          hintText: hint,
+          filled: true,
+          fillColor: AppColors.surface,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+        );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        backgroundColor: AppColors.card,
+        title: const Text('Edit album'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Changes apply to all ${songs.length} songs. Leave a field empty to keep each song\'s own value.',
+                  style: AppTextStyles.bodySmallSecondary),
+              const SizedBox(height: 14),
+              TextField(controller: title, decoration: deco('Album title')),
+              const SizedBox(height: 10),
+              TextField(
+                controller: artist,
+                decoration: deco('Artist', hint: mixedArtist ? 'Several artists: keep each' : null),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: year,
+                      keyboardType: TextInputType.number,
+                      decoration: deco('Year', hint: 'e.g. 2016'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: TextField(controller: genre, decoration: deco('Genre'))),
+                ],
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final t = title.text.trim(), a = artist.text.trim(), g = genre.text.trim();
+    final y = int.tryParse(year.text.trim());
+    final done = ValueNotifier<int>(0);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        backgroundColor: AppColors.card,
+        content: ValueListenableBuilder<int>(
+          valueListenable: done,
+          builder: (_, n, __) => Row(
+            children: [
+              const CircularProgressIndicator(color: AppColors.accent),
+              const SizedBox(width: 20),
+              Expanded(child: Text('Saving… $n / ${songs.length}')),
+            ],
+          ),
+        ),
+      ),
+    );
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    var inFiles = 0, changed = 0;
+    for (var i = 0; i < songs.length; i++) {
+      final s = songs[i];
+      final updated = s.copyWith(
+        album: t.isNotEmpty ? t : s.album,
+        artist: a.isNotEmpty ? a : s.artist,
+        year: y ?? s.year,
+        genre: g.isNotEmpty ? g : s.genre,
+      );
+      if (updated.album == s.album && updated.artist == s.artist && updated.year == s.year && updated.genre == s.genre) {
+        done.value = i + 1;
+        continue;
+      }
+      changed++;
+      if (await saveSongEdits(ref, s, updated) == 'in the song file') inFiles++;
+      done.value = i + 1;
+    }
+    nav.pop(); // progress
+    if (t.isNotEmpty && t != album.title) nav.pop(); // the album now has another name: back to the list
+    messenger.showSnackBar(SnackBar(
+      content: Text(changed == 0
+          ? 'Nothing to change'
+          : 'Album info saved for $changed song${changed == 1 ? '' : 's'}'
+              '${inFiles < changed ? ' ($inFiles files updated, the rest in the app only)' : ''}'),
+    ));
   }
 
   /// Pick a picture and give it to every song of the album.

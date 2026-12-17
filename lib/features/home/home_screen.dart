@@ -112,11 +112,7 @@ class _HomeContent extends ConsumerWidget {
     return SafeArea(
       child: RefreshIndicator(
         notificationPredicate: (n) => n.depth == 0 && AppFeatures.isOn(Feature.pullToRefresh),
-        onRefresh: () async {
-          await ref.refresh(refreshMediaProvider.future);
-          ref.invalidate(allSongsProvider);
-          ref.invalidate(recentlyPlayedProvider);
-        },
+        onRefresh: () => rescanLibrary(context, ref),
         child: CustomScrollView(
           controller: controller,
           slivers: [

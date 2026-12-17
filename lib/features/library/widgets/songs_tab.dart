@@ -1,3 +1,4 @@
+import '../../../shared_widgets/letter_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -233,8 +234,12 @@ class _SongsTabState extends ConsumerState<SongsTab> {
         if (l != current) {
           current = l;
           rows.add(_Row.header(l));
-          offsets[l] = y;
-          letters.add(l);
+          // A letter can come back (e.g. '#' for titles in other alphabets at
+          // the end): the bar shows it once and jumps to the first section.
+          if (!offsets.containsKey(l)) {
+            offsets[l] = y;
+            letters.add(l);
+          }
           y += _kHeaderHeight;
         }
       }
@@ -330,16 +335,19 @@ class _SongsTabState extends ConsumerState<SongsTab> {
                         right: 2,
                         top: 4,
                         bottom: 140,
-                        child: ValueListenableBuilder<String?>(
-                          valueListenable: _scrollLetter,
-                          builder: (_, scrollLetter, __) => AlphabetBar(
-                          letters: _letters,
-                          active: _dragLetter ?? scrollLetter,
-                          onLetter: (l) {
-                            setState(() => _dragLetter = l);
-                            _jumpTo(l);
-                          },
-                          onEnd: () => setState(() => _dragLetter = null)),
+                        child: AutoHideOnScroll(
+                          controller: _scroll,
+                          child: ValueListenableBuilder<String?>(
+                            valueListenable: _scrollLetter,
+                            builder: (_, scrollLetter, __) => AlphabetBar(
+                            letters: _letters,
+                            active: _dragLetter ?? scrollLetter,
+                            onLetter: (l) {
+                              setState(() => _dragLetter = l);
+                              _jumpTo(l);
+                            },
+                            onEnd: () => setState(() => _dragLetter = null)),
+                          ),
                         ),
                       ),
                     if (_dragLetter != null)

@@ -206,10 +206,11 @@ Future<void> rescanLibrary(BuildContext context, WidgetRef ref) async {
 ProviderContainer? appContainer;
 
 /// Rescans the phone and refreshes every list (no BuildContext needed).
-Future<void> rescanInBackground() async {
+Future<void> rescanInBackground({bool onlyIfChanged = false}) async {
   final c = appContainer;
   if (c == null) return;
   await c.read(mediaRepositoryProvider).refreshMediaLibrary();
+  if (onlyIfChanged && MediaRepository.lastScanChanges == 0) return;
   for (final p in _dataProviders) {
     c.invalidate(p);
   }

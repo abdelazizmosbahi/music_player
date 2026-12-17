@@ -7,6 +7,8 @@ import '../../../shared_widgets/album_art_display.dart';
 import '../album_detail_screen.dart';
 import '../../../data/models/song.dart';
 import '../../../shared_widgets/song_selection.dart';
+import '../../../shared_widgets/letter_bar.dart';
+import '../../../shared_widgets/alphabet_song_list.dart' show sectionLetter;
 
 class AlbumsTab extends ConsumerWidget {
   const AlbumsTab({super.key});
@@ -35,7 +37,11 @@ class AlbumsTab extends ConsumerWidget {
         return SongPickArea(
           selection: sel,
           pool: library,
-          child: GridView.builder(
+          child: LetterBarScope(
+          itemLetters: [for (final a in albums) sectionLetter(a.title)],
+          columns: 2,
+          builder: (context, controller) => GridView.builder(
+          controller: controller,
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 160),
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 2, childAspectRatio: 0.74,
@@ -92,6 +98,7 @@ class AlbumsTab extends ConsumerWidget {
               ),
             );
           },
+          ),
           ),
         );
       },

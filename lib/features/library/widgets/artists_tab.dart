@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../services/app_features.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../shared_widgets/letter_bar.dart';
+import '../../../shared_widgets/alphabet_song_list.dart' show sectionLetter;
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../providers/media_provider.dart';
@@ -54,7 +56,15 @@ class ArtistsTab extends ConsumerWidget {
         return SongPickArea(
           selection: sel,
           pool: library,
-          child: ListView.builder(
+          child: LetterBarScope(
+          // Item 0 is the filter chips row; it takes the first artist's letter.
+          itemLetters: [
+            if (artists.isNotEmpty) sectionLetter(artists.first.name),
+            for (final a in artists) sectionLetter(a.name),
+          ],
+          top: 56,
+          builder: (context, controller) => ListView.builder(
+          controller: controller,
           padding: const EdgeInsets.only(bottom: 160),
           itemCount: artists.length + 1,
           itemBuilder: (context, i) {
@@ -104,6 +114,7 @@ class ArtistsTab extends ConsumerWidget {
               },
             );
           },
+          ),
           ),
         );
       },

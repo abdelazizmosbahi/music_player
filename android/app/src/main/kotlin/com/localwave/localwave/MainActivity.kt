@@ -135,7 +135,19 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    // Tells Dart when Android's music index changes (new download, file
+    // copied, deleted…) so the library rescans in the background.
+    private val mediaChanged = Runnable { channel?.invokeMethod("mediaChanged", null) }
+    private val mediaObserver = object : android.database.ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) {
+            main.removeCallbacks(mediaChanged)
+            main.postDelayed(mediaChanged, 3000) // wait for a burst of changes to settle
+        }
+    }
+
     override fun onDestroy() {
+        try { contentResolver.unregisterContentObserver(mediaObserver) } catch (_: Exception) {}
+        main.removeCallbacks(mediaChanged)
         if (LockScreenWatcher.activity?.get() === this) LockScreenWatcher.activity = null
         super.onDestroy()
     }
@@ -175,6 +187,10 @@ class MainActivity : AudioServiceActivity() {
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "localwave/visualizer")
             .setStreamHandler(AudioVisualizer)
         if (LockScreenWatcher.showing) ch.invokeMethod("showLockPlayer", null)
+        try {
+            contentResolver.registerContentObserver(
+                android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, mediaObserver)
+        } catch (_: Exception) {}
 
         ch.setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -503,6 +519,34 @@ class MainActivity : AudioServiceActivity() {
                                 val msg = e.message ?: e.javaClass.simpleName
                                 main.post { result.error("RENAME_FAILED", msg, null) }
                             }
+                        }
+                    }
+
+                    // Reads the length of files Android's index has no duration for.
+                    "probeDurations" -> {
+                        val paths = call.argument<List<String>>("paths") ?: emptyList()
+                        io.execute {
+                            val out = HashMap<String, Long>()
+                            for (p in paths) {
+                                val r = android.media.MediaMetadataRetriever()
+                                try {
+                                    r.setDataSource(p)
+                                    out[p] = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                                        ?.toLongOrNull() ?: -1L
+                                } catch (_: Exception) {
+                                    out[p] = -1L
+                                } finally {
+                                    try { r.release() } catch (_: Exception) {}
+                                }
+                                // Android's reader failed: read the length from the file's frames.
+                                if ((out[p] ?: -1L) <= 0L) {
+                                    try {
+                                        val len = AudioFileIO.read(File(p)).audioHeader.preciseTrackLength
+                                        if (len > 0) out[p] = (len * 1000).toLong()
+                                    } catch (_: Exception) {}
+                                }
+                            }
+                            main.post { result.success(out) }
                         }
                     }
 
