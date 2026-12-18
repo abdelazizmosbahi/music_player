@@ -10,6 +10,8 @@ import '../../providers/media_provider.dart';
 import '../../shared_widgets/song_tile.dart';
 import '../../shared_widgets/song_selection.dart';
 import '../../shared_widgets/artist_avatar.dart';
+import '../../services/custom_artist_photos.dart';
+import 'package:file_picker/file_picker.dart';
 
 enum ArtistSongFilter {
   all('All'),
@@ -156,6 +158,11 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
                 onPressed: () => ref.read(audioServiceProvider).playAll(songs),
                 icon: const Icon(Icons.play_circle_filled_rounded),
               ),
+              IconButton(
+                tooltip: 'Artist photo',
+                onPressed: () => _photoOptions(context),
+                icon: const Icon(Icons.add_a_photo_outlined),
+              ),
             ],
           ),
           SliverToBoxAdapter(
@@ -239,11 +246,60 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
               shape: BoxShape.circle,
               boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 30, offset: const Offset(0, 12))],
             ),
-            child: ArtistAvatar(name: artist.name, size: 150),
+            child: GestureDetector(
+              onTap: () => _photoOptions(context),
+              child: ArtistAvatar(name: artist.name, size: 150),
+            ),
           ),
         ),
       ),
     );
+  }
+
+  /// Pick your own photo for the artist (or go back to the downloaded one).
+  Future<void> _photoOptions(BuildContext context) async {
+    final name = widget.artist.name;
+    final hasCustom = CustomArtistPhotos.of(name) != null;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.card,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded, color: AppColors.accent),
+              title: Text(hasCustom ? 'Change artist photo' : 'Choose artist photo'),
+              subtitle: const Text('From your gallery or files'),
+              onTap: () => Navigator.pop(c, 'pick'),
+            ),
+            if (hasCustom)
+              ListTile(
+                leading: const Icon(Icons.restore_rounded),
+                title: const Text('Remove my photo'),
+                subtitle: const Text('Back to the downloaded photo (if there is one)'),
+                onTap: () => Navigator.pop(c, 'remove'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      if (choice == 'remove') {
+        await CustomArtistPhotos.remove(name);
+        messenger.showSnackBar(const SnackBar(content: Text('Artist photo removed')));
+        return;
+      }
+      final res = await FilePicker.platform.pickFiles(type: FileType.image, compressionQuality: 0);
+      final path = res?.files.single.path;
+      if (path == null) return;
+      await CustomArtistPhotos.set(name, path);
+      messenger.showSnackBar(SnackBar(content: Text('Photo set for $name')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text("Couldn't change the photo: $e")));
+    }
   }
 
   Widget _buildStat(String value, String label) {

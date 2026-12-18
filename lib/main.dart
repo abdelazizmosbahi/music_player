@@ -1,3 +1,4 @@
+import 'services/custom_artist_photos.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -44,6 +45,7 @@ Future<void> main() async {
   ]);
 
   unawaited(SongInfoBackup.load());
+  unawaited(CustomArtistPhotos.load());
   AutoRescan.instance.start();
 
   // Start with a stub so the UI can render immediately.

@@ -43,6 +43,66 @@ Future<Song?> moveSongToFolder(BuildContext context, WidgetRef ref, Song song) a
   }
 }
 
+/// Pick one folder and move every song in [songs] there (songs already in
+/// it are skipped). Returns how many were moved.
+Future<int> moveSongsToFolder(BuildContext context, WidgetRef ref, List<Song> songs) async {
+  if (songs.isEmpty) return 0;
+  if (songs.length == 1) return await moveSongToFolder(context, ref, songs.first) != null ? 1 : 0;
+  String dir(Song s) {
+    final i = s.filePath.lastIndexOf('/');
+    return i > 0 ? s.filePath.substring(0, i) : '';
+  }
+
+  final folder = await pickFolder(context, start: dir(songs.first), fileName: '${songs.length} songs');
+  if (folder == null || !context.mounted) return 0;
+  final messenger = ScaffoldMessenger.of(context);
+  final todo = songs.where((s) => dir(s) != folder).toList();
+  if (todo.isEmpty) {
+    messenger.showSnackBar(const SnackBar(content: Text('These songs are already in this folder')));
+    return 0;
+  }
+  final progress = ValueNotifier<int>(0);
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => PopScope(
+      canPop: false,
+      child: AlertDialog(
+        backgroundColor: AppColors.card,
+        content: ValueListenableBuilder<int>(
+          valueListenable: progress,
+          builder: (_, n, __) => Row(children: [
+            const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+            const SizedBox(width: 18),
+            Expanded(child: Text('Moving… $n / ${todo.length}')),
+          ]),
+        ),
+      ),
+    ),
+  );
+  var moved = 0;
+  String? error;
+  for (final s in todo) {
+    try {
+      await moveSongFile(ref, s, folder);
+      moved++;
+    } catch (e) {
+      error ??= '$e';
+    }
+    progress.value++;
+  }
+  if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+  final where = folder.replaceFirst('/storage/emulated/0', 'Internal storage');
+  messenger.showSnackBar(SnackBar(
+    content: Text(error == null
+        ? 'Moved $moved ${moved == 1 ? 'song' : 'songs'} to $where'
+        : 'Moved $moved of ${todo.length}. $error'),
+    duration: const Duration(seconds: 4),
+    action: SnackBarAction(label: 'Open', onPressed: () => NativeBridge.openFolder('$folder/x')),
+  ));
+  return moved;
+}
+
 /// The song's file in the Edit Song Info sheet: collapsed to one line (and
 /// folded away while you type in the other fields); open it to see the
 /// folder, open it in the file manager, or rename the file. Renaming is

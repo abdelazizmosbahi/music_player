@@ -8,6 +8,7 @@ import '../data/models/song.dart';
 import '../features/playlists/add_to_playlist_sheet.dart';
 import '../providers/media_provider.dart';
 import 'mini_player.dart';
+import 'song_file_section.dart' show moveSongsToFolder;
 
 /// Multi-select state for one song list screen.
 class SongSelection extends ChangeNotifier {
@@ -154,7 +155,9 @@ class SelectionBottomBar extends ConsumerWidget {
           borderRadius: BorderRadius.circular(14),
           boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 12)],
         ),
-        child: Row(
+        child: IconButtonTheme(
+          data: const IconButtonThemeData(style: ButtonStyle(visualDensity: VisualDensity.compact)),
+          child: Row(
           children: [
             IconButton(onPressed: selection.clear, icon: const Icon(Icons.close_rounded)),
             Expanded(
@@ -202,6 +205,16 @@ class SelectionBottomBar extends ConsumerWidget {
                     },
               icon: const Icon(Icons.playlist_add_rounded, color: AppColors.accent),
             ),
+            if (ref.watch(featureProvider(Feature.moveSong)))
+              IconButton(
+                tooltip: 'Move to folder',
+                onPressed: none
+                    ? null
+                    : () async {
+                        if (await moveSongsToFolder(context, ref, picked) > 0) selection.clear();
+                      },
+                icon: const Icon(Icons.drive_file_move_rounded),
+              ),
             if (onRemove != null)
               IconButton(
                 tooltip: 'Remove from playlist',
@@ -224,6 +237,7 @@ class SelectionBottomBar extends ConsumerWidget {
                 icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error),
               ),
           ],
+        ),
         ),
       ),
     );

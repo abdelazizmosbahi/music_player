@@ -19,41 +19,54 @@ import '../artist_detail_screen.dart';
 import 'folders_tab.dart';
 import 'genres_tab.dart';
 
-/// Results for the Library search box: songs, artists, albums, playlists, folders.
+/// Results for the Library search box. Only the kind of the tab the search
+/// was opened from: Songs → songs, Albums → albums, Artists → artists…
 class LibrarySearchResults extends ConsumerWidget {
   final String query;
-  const LibrarySearchResults({super.key, required this.query});
+
+  /// Library tab: 0 songs, 1 albums, 2 artists, 3 playlists, 4 folders, 5 genres.
+  final int tab;
+  const LibrarySearchResults({super.key, required this.query, this.tab = 0});
+
+  static const _kinds = ['songs', 'albums', 'artists', 'playlists', 'folders', 'genres'];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) {
       return Center(
-        child: Text('Search songs, artists, albums, playlists and folders',
+        child: Text('Search ${_kinds[tab]}',
             style: AppTextStyles.bodyMediumSecondary, textAlign: TextAlign.center),
       );
     }
     bool has(String s) => s.toLowerCase().contains(q);
 
-    final songs = (ref.watch(allSongsProvider).valueOrNull ?? const <Song>[])
-        .where((s) => has(s.title) || has(s.artist) || has(s.album))
-        .take(60)
-        .toList();
-    final artists = ((ref.watch(allArtistsProvider).valueOrNull as List<Artist>?) ?? const <Artist>[])
-        .where((a) => has(a.name))
-        .take(10)
-        .toList();
-    final albums = ((ref.watch(allAlbumsProvider).valueOrNull as List<Album>?) ?? const <Album>[])
-        .where((a) => has(a.title) || has(a.artist))
-        .take(10)
-        .toList();
-    final playlists = ((ref.watch(playlistsProvider).valueOrNull as List?) ?? const [])
-        .cast<Playlist>()
-        .where((p) => has(p.name))
-        .toList();
-    final genres = (ref.watch(genresProvider).valueOrNull ?? const <Genre>[])
-        .where((g) => !g.unknown && has(g.name))
-        .toList();
+    final songs = tab != 0
+        ? const <Song>[]
+        : (ref.watch(allSongsProvider).valueOrNull ?? const <Song>[])
+            .where((s) => has(s.title) || has(s.artist) || has(s.album))
+            .toList();
+    final artists = tab != 2
+        ? const <Artist>[]
+        : ((ref.watch(allArtistsProvider).valueOrNull as List<Artist>?) ?? const <Artist>[])
+            .where((a) => has(a.name))
+            .toList();
+    final albums = tab != 1
+        ? const <Album>[]
+        : ((ref.watch(allAlbumsProvider).valueOrNull as List<Album>?) ?? const <Album>[])
+            .where((a) => has(a.title) || has(a.artist))
+            .toList();
+    final playlists = tab != 3
+        ? const <Playlist>[]
+        : ((ref.watch(playlistsProvider).valueOrNull as List?) ?? const [])
+            .cast<Playlist>()
+            .where((p) => has(p.name))
+            .toList();
+    final genres = tab != 5
+        ? const <Genre>[]
+        : (ref.watch(genresProvider).valueOrNull ?? const <Genre>[])
+            .where((g) => !g.unknown && has(g.name))
+            .toList();
     final folders = <FolderNode>[];
     void walk(FolderNode n) {
       for (final c in n.children.values) {
@@ -62,7 +75,7 @@ class LibrarySearchResults extends ConsumerWidget {
       }
     }
 
-    final tree = ref.watch(folderTreeProvider).valueOrNull;
+    final tree = tab == 4 ? ref.watch(folderTreeProvider).valueOrNull : null;
     if (tree != null) walk(tree);
 
     if (songs.isEmpty && artists.isEmpty && albums.isEmpty && playlists.isEmpty && folders.isEmpty && genres.isEmpty) {
@@ -89,29 +102,15 @@ class LibrarySearchResults extends ConsumerWidget {
       children: [
         if (artists.isNotEmpty) ...[
           title('Artists', artists.length),
-          SizedBox(
-            height: 112,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: artists.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 14),
-              itemBuilder: (_, i) => GestureDetector(
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => ArtistDetailScreen(artist: artists[i])),
-                ),
-                child: SizedBox(
-                  width: 80,
-                  child: Column(children: [
-                    ArtistAvatar(name: artists[i].name, size: 76),
-                    const SizedBox(height: 6),
-                    Text(artists[i].name,
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.bodySmall),
-                  ]),
-                ),
+          for (final a in artists)
+            ListTile(
+              leading: ArtistAvatar(name: a.name, size: 50),
+              title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(songCountLabel(a.songCount), style: AppTextStyles.bodySmallSecondary),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => ArtistDetailScreen(artist: a)),
               ),
             ),
-          ),
         ],
         if (albums.isNotEmpty) ...[
           title('Albums', albums.length),
@@ -175,7 +174,7 @@ class LibrarySearchResults extends ConsumerWidget {
         ],
         if (folders.isNotEmpty) ...[
           title('Folders', folders.length),
-          for (final f in folders.take(10))
+          for (final f in folders)
             ListTile(
               leading: const SizedBox(width: 50, child: Icon(Icons.folder_rounded, color: AppColors.accent)),
               title: Text(f.name),

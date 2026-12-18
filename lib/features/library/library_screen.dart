@@ -32,6 +32,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   List<int> _visible = const [0, 1, 2, 3, 4, 5];
   final _searchController = TextEditingController();
   bool _searching = false;
+
+  /// Library tab the search was opened from (only that kind is searched).
+  int _searchTab = 0;
   String _query = '';
   Object? _backToken;
 
@@ -127,7 +130,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                           onChanged: (v) => setState(() => _query = v),
                           style: AppTextStyles.bodyMedium,
                           decoration: InputDecoration(
-                            hintText: 'Search songs, artists, albums, playlists…',
+                            hintText: 'Search ${_tabNames[_searchTab].toLowerCase()}…',
                             prefixIcon: const Icon(Icons.search_rounded, color: AppColors.textTertiary),
                             filled: true,
                             fillColor: AppColors.card,
@@ -158,7 +161,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 Row(
                   children: [
                     IconButton(
-                      onPressed: () => setState(() => _searching = true),
+                      onPressed: () => setState(() {
+                        _searchTab = _tabController.index < _visible.length ? _visible[_tabController.index] : 0;
+                        _searching = true;
+                      }),
                       icon: const Icon(Icons.search_rounded, size: 24),
                       tooltip: 'Search library',
                     ),
@@ -186,7 +192,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
           ),
 
           if (_searching)
-            Expanded(child: LibrarySearchResults(query: _query))
+            Expanded(child: LibrarySearchResults(query: _query, tab: _searchTab))
           else ...[
           // Tab Bar
           TabBar(
