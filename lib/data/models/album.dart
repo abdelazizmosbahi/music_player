@@ -78,13 +78,60 @@ class Album {
   static String _mainArtist(String a) =>
       a.split(RegExp(r'\s*(,|&|;| x | feat\.? | ft\.? )\s*', caseSensitive: false)).first.trim();
 
+  static String _norm(String s) => s
+      .toLowerCase()
+      .replaceAll(RegExp(r'\s*[(\[][^)\]]*[)\]]'), '') // (feat. X), [Remix]…
+      .replaceAll(RegExp(r'\s+-\s+(single|ep)\s*$'), '')
+      .replaceAll(RegExp(r'[^a-z0-9\u0600-\u06ff]+'), ' ')
+      .trim();
+
+  /// A single: the album name is the song's own title ("Stay" on "Stay"),
+  /// or the album is marked "- Single".
+  static bool isSingleLike(Song s) {
+    final a = s.album.trim();
+    if (_isUnknown(a)) return false;
+    if (RegExp(r'[-(\[]\s*single\s*[)\]]?\s*$', caseSensitive: false).hasMatch(a)) return true;
+    final n = _norm(a);
+    return n.isNotEmpty && n == _norm(s.title);
+  }
+
+  /// True for singles (1–3 songs released under the song's own name) as
+  /// opposed to albums/EPs.
+  bool get isSingle =>
+      id != 'unknown' &&
+      (RegExp(r'\bsingle\b', caseSensitive: false).hasMatch(title) ||
+          (songs.length <= 3 && songs.any(isSingleLike)));
+
   /// Groups songs into albums by album NAME (not album+artist, which split
-  /// albums with featured artists into many fake albums).
+  /// albums with featured artists into many fake albums). Singles are the
+  /// exception: different artists' singles with the same title ("Stay" by
+  /// The Kid LAROI and "Stay" by Rihanna) stay separate, one per artist.
   static List<Album> fromSongs(List<Song> songs) {
-    final map = <String, List<Song>>{};
+    final byName = <String, List<Song>>{};
     for (final song in songs) {
       final key = _isUnknown(song.album) ? '\u0000unknown' : song.album.trim().toLowerCase();
-      map.putIfAbsent(key, () => []).add(song);
+      byName.putIfAbsent(key, () => []).add(song);
+    }
+    final map = <String, List<Song>>{};
+    for (final e in byName.entries) {
+      if (e.key == '\u0000unknown') {
+        map[e.key] = e.value;
+        continue;
+      }
+      // Split by main artist; an artist's songs leave the shared group only
+      // if all of them are singles (so an album's title track stays in it).
+      final byArtist = <String, List<Song>>{};
+      for (final s in e.value) {
+        byArtist.putIfAbsent(_mainArtist(s.artist).toLowerCase(), () => []).add(s);
+      }
+      if (byArtist.length == 1) {
+        map[e.key] = e.value;
+        continue;
+      }
+      for (final a in byArtist.entries) {
+        final key = a.value.every(isSingleLike) ? '${e.key}\u0001${a.key}' : e.key;
+        map.putIfAbsent(key, () => []).addAll(a.value);
+      }
     }
 
     final albums = map.entries.map((entry) {
@@ -105,7 +152,7 @@ class Album {
       var artist = 'Unknown Artist';
       if (counts.isNotEmpty) {
         final top = counts.entries.reduce((a, b) => a.value >= b.value ? a : b);
-        artist = top.value * 2 >= list.length ? top.key : 'Various Artists';
+        artist = (top.value * 2 > list.length || list.length == 1) ? top.key : 'Various Artists';
       }
 
       // Cover: prefer a song with a custom cover, else the first track.

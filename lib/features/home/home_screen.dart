@@ -212,7 +212,7 @@ class _HomeContent extends ConsumerWidget {
             allSongsAsync.when(
               data: (songs) {
                 if (songs.isEmpty) {
-                  return SliverFillRemaining(
+                  return SliverToBoxAdapter(
                     child: _buildEmptyState(),
                   );
                 }
@@ -247,7 +247,7 @@ class _HomeContent extends ConsumerWidget {
               loading: () => const SliverFillRemaining(
                 child: Center(child: CircularProgressIndicator(color: AppColors.accent)),
               ),
-              error: (e, _) => SliverFillRemaining(
+              error: (e, _) => SliverToBoxAdapter(
                 child: _buildEmptyState(),
               ),
             ),

@@ -6,9 +6,27 @@ import '../../../providers/media_provider.dart';
 import '../../../shared_widgets/album_art_display.dart';
 import '../album_detail_screen.dart';
 import '../../../data/models/song.dart';
+import '../../../data/models/album.dart';
 import '../../../shared_widgets/song_selection.dart';
 import '../../../shared_widgets/letter_bar.dart';
 import '../../../shared_widgets/alphabet_song_list.dart' show sectionLetter;
+
+enum AlbumKind {
+  all('All'),
+  albums('Albums'),
+  singles('Singles');
+
+  final String label;
+  const AlbumKind(this.label);
+  bool matches(Album a) => switch (this) {
+        AlbumKind.all => true,
+        AlbumKind.albums => !a.isSingle,
+        AlbumKind.singles => a.isSingle,
+      };
+}
+
+/// All / Albums / Singles filter of the Albums tab.
+final albumKindProvider = StateProvider<AlbumKind>((ref) => AlbumKind.all);
 
 class AlbumsTab extends ConsumerWidget {
   const AlbumsTab({super.key});
@@ -20,8 +38,34 @@ class AlbumsTab extends ConsumerWidget {
     final library = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
 
     return albumsAsync.when(
-      data: (albums) {
-        if (albums.isEmpty) {
+      data: (allAlbums) {
+        final kind = ref.watch(albumKindProvider);
+        final counts = {for (final k in AlbumKind.values) k: allAlbums.where(k.matches).length};
+        final albums = allAlbums.where(kind.matches).toList();
+        final chips = SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 10, 8, 0),
+          child: Row(
+            children: [
+              for (final k in AlbumKind.values)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text('${k.label} · ${counts[k]}'),
+                    selected: kind == k,
+                    showCheckmark: false,
+                    selectedColor: AppColors.accent,
+                    labelStyle: TextStyle(
+                      color: kind == k ? Colors.black : AppColors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    onSelected: (_) => ref.read(albumKindProvider.notifier).state = k,
+                  ),
+                ),
+            ],
+          ),
+        );
+        if (allAlbums.isEmpty) {
           return Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -37,6 +81,17 @@ class AlbumsTab extends ConsumerWidget {
         return SongPickArea(
           selection: sel,
           pool: library,
+          child: Column(
+          children: [
+          chips,
+          if (albums.isEmpty)
+            Expanded(
+              child: Center(
+                child: Text('No ${kind.label.toLowerCase()} found', style: AppTextStyles.bodyMediumSecondary),
+              ),
+            )
+          else
+          Expanded(
           child: LetterBarScope(
           itemLetters: [for (final a in albums) sectionLetter(a.title)],
           columns: 2,
@@ -99,6 +154,9 @@ class AlbumsTab extends ConsumerWidget {
             );
           },
           ),
+          ),
+          ),
+          ],
           ),
         );
       },
