@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'album_art_placeholder.dart' show CustomCovers;
 import 'package:on_audio_query/on_audio_query.dart';
 import '../core/theme/app_colors.dart';
 import '../services/dynamic_color_service.dart';
@@ -48,52 +49,51 @@ class _AlbumArtDisplayState extends State<AlbumArtDisplay>
   void didUpdateWidget(covariant AlbumArtDisplay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.songId != widget.songId || oldWidget.artPath != widget.artPath) {
-      _artBytes = null;
-      _loadedSongId = null;
+      setState(() {
+        _artBytes = null; // no old picture while the new one loads
+        _loadedSongId = null;
+      });
       _loadArtwork();
     }
   }
 
+  int _request = 0;
+
   Future<void> _loadArtwork() async {
-    // A cover picked in "Edit song info" wins over the scanned artwork.
+    // Each load gets a number; a slower, older load (the widget was reused
+    // for another album meanwhile) must never show its picture here.
+    final req = ++_request;
+    final songId = widget.songId;
     final path = widget.artPath;
+    Uint8List? bytes;
+    // A cover picked in "Edit song info" wins over the scanned artwork.
     if (path != null && path.isNotEmpty) {
       try {
         final f = File(path);
-        if (await f.exists()) {
-          final bytes = await f.readAsBytes();
-          if (mounted) {
-            setState(() {
-              _artBytes = bytes;
-              _loadedSongId = widget.songId;
-            });
-          }
-          return;
-        }
+        if (await f.exists()) bytes = await f.readAsBytes();
       } catch (_) {}
     }
-    if (widget.songId == null || _isLoading) return;
-    if (_loadedSongId == widget.songId && _artBytes != null) return;
-
-    _isLoading = true;
-    try {
-      final onAudioQuery = OnAudioQuery();
-      final bytes = await onAudioQuery.queryArtwork(
-        widget.songId!,
-        ArtworkType.AUDIO,
-        size: 512,
-        quality: 100,
-      );
-      if (mounted && _loadedSongId != widget.songId) {
-        setState(() {
-          _artBytes = bytes;
-          _loadedSongId = widget.songId;
-          _isLoading = false;
-        });
+    if (bytes == null && songId != null) {
+      // Covers set in the app for that song (see CustomCovers), then Android's.
+      final custom = CustomCovers.of(songId);
+      if (custom != null) {
+        try {
+          final f = File(custom);
+          if (await f.exists()) bytes = await f.readAsBytes();
+        } catch (_) {}
       }
-    } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
+      if (bytes == null) {
+        try {
+          bytes = await OnAudioQuery().queryArtwork(songId, ArtworkType.AUDIO, size: 512, quality: 100);
+        } catch (_) {}
+      }
     }
+    if (!mounted || req != _request) return; // outdated
+    setState(() {
+      _artBytes = (bytes == null || bytes.isEmpty) ? null : bytes;
+      _loadedSongId = songId;
+      _isLoading = false;
+    });
   }
 
   @override

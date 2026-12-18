@@ -302,7 +302,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                   leading: AlbumArtDisplay(
-                    songId: a.songs.isNotEmpty ? int.tryParse(a.songs.first.id) : null,
+                    key: ValueKey('album_${a.id}'),
+                songId: int.tryParse(a.coverSong?.id ?? ''),
+                artPath: a.albumArtPath,
                     title: a.title,
                     size: 52,
                     borderRadius: 8,

@@ -75,8 +75,11 @@ class Album {
   }
 
   /// Main artist ("Justin Bieber, Future" → "Justin Bieber").
-  static String _mainArtist(String a) =>
-      a.split(RegExp(r'\s*(,|&|;| x | feat\.? | ft\.? )\s*', caseSensitive: false)).first.trim();
+  static String _mainArtist(String a) => a
+      .replaceAll(RegExp(r'\s*[(\[]\s*(feat|ft|with)\b.*$', caseSensitive: false), '') // "(feat. Rihanna)"
+      .split(RegExp(r'\s*(,|&|;| x | feat\.? | ft\.? | featuring | with )\s*', caseSensitive: false))
+      .first
+      .trim();
 
   static String _norm(String s) => s
       .toLowerCase()

@@ -180,7 +180,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _buildPlayerThemePicker(),
           _buildActionTile(
             title: 'Player style',
-            subtitle: '${ref.watch(playerStyleProvider).label} Â· vinyl, spectrum, bars, pulseâ€¦',
+            subtitle: '${ref.watch(playerStyleProvider).label} · vinyl, spectrum, bars, pulseâ€¦',
             icon: ref.watch(playerStyleProvider).icon,
             onTap: () => showPlayerStylePicker(context, ref),
           ),
@@ -312,7 +312,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               final n = snap.data?.length ?? 0;
               return _buildActionTile(
                 title: 'Excluded folders',
-                subtitle: n == 0 ? 'Hide folders from your library (e.g. WhatsApp audio)' : '$n folder${n == 1 ? '' : 's'} hidden Â· tap to edit',
+                subtitle: n == 0 ? 'Hide folders from your library (e.g. WhatsApp audio)' : '$n folder${n == 1 ? '' : 's'} hidden · tap to edit',
                 icon: Icons.folder_off_rounded,
                 onTap: () async {
                   await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ExcludedFoldersScreen()));

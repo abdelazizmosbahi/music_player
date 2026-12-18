@@ -126,12 +126,20 @@ class _ExcludedFoldersScreenState extends ConsumerState<ExcludedFoldersScreen> {
             ListTile(
               leading: const Icon(Icons.folder_off_rounded, color: AppColors.error),
               title: Text(f.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text(_pretty(f), style: AppTextStyles.bodySmallSecondary),
-              trailing: IconButton(
-                tooltip: 'Show this folder again',
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () => _set(_folders.where((x) => x != f).toList()),
+              subtitle: Text(
+                ExcludedFolders.isBuiltIn(f) ? '${_pretty(f)} · always excluded' : _pretty(f),
+                style: AppTextStyles.bodySmallSecondary,
               ),
+              trailing: ExcludedFolders.isBuiltIn(f)
+                  ? const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Icon(Icons.lock_rounded, color: AppColors.textTertiary, size: 20),
+                    )
+                  : IconButton(
+                      tooltip: 'Show this folder again',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => _set(_folders.where((x) => x != f).toList()),
+                    ),
             ),
         ],
       ),
