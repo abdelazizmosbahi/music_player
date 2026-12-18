@@ -10,6 +10,12 @@ import '../../providers/media_provider.dart';
 import '../../shared_widgets/song_tile.dart';
 import '../../shared_widgets/song_selection.dart';
 import '../../shared_widgets/artist_avatar.dart';
+import '../../shared_widgets/album_art_display.dart';
+import '../../shared_widgets/mini_player.dart';
+import '../../core/utils/plural.dart';
+import '../../data/models/album.dart';
+import '../home/song_list_screen.dart';
+import 'album_detail_screen.dart';
 import '../../services/custom_artist_photos.dart';
 import 'package:file_picker/file_picker.dart';
 
@@ -122,6 +128,8 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
   Widget build(BuildContext context) {
     final library = ref.watch(allSongsProvider).valueOrNull ?? artist.songs;
     final groups = artistSongGroups(library, artist.name);
+    final ownSongs = [...groups[ArtistSongFilter.solo]!, ...groups[ArtistSongFilter.withFeatures]!];
+    final albums = artistAlbums(ref, artist.name);
     final filter = ref.watch(featureProvider(Feature.artistFilters))
         ? ref.watch(artistFilterProvider)
         : ArtistSongFilter.all;
@@ -170,11 +178,25 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: Row(
                 children: [
-                  _buildStat('${groups[ArtistSongFilter.solo]!.length + groups[ArtistSongFilter.withFeatures]!.length}', 'Songs'),
+                  _buildStat(
+                    '${ownSongs.length}',
+                    'Songs',
+                    () => _openSongs(context, 'Songs', (g) => [...g[ArtistSongFilter.solo]!, ...g[ArtistSongFilter.withFeatures]!]),
+                  ),
                   const SizedBox(width: 24),
-                  _buildStat('${groups[ArtistSongFilter.featuredOn]!.length}', 'Features'),
+                  _buildStat(
+                    '${groups[ArtistSongFilter.featuredOn]!.length}',
+                    'Features',
+                    () => _openSongs(context, 'Features', (g) => g[ArtistSongFilter.featuredOn]!),
+                  ),
                   const SizedBox(width: 24),
-                  _buildStat('${artist.albums.length}', 'Albums'),
+                  _buildStat(
+                    '${albums.length}',
+                    'Albums',
+                    () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => ArtistAlbumsScreen(artistName: artist.name),
+                    )),
+                  ),
                 ],
               ),
             ),
@@ -302,13 +324,109 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
     }
   }
 
-  Widget _buildStat(String value, String label) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(value, style: AppTextStyles.headingMedium),
-        Text(label, style: AppTextStyles.bodySmallSecondary),
-      ],
+  /// Opens one group of the artist's songs as a full song list (select,
+  /// A–Z bar, song menu, play / shuffle all).
+  void _openSongs(BuildContext context, String label,
+      List<Song> Function(Map<ArtistSongFilter, List<Song>> groups) pick) {
+    final name = artist.name;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => SongListScreen(
+        title: label,
+        icon: Icons.person_rounded,
+        color: AppColors.accent,
+        alphabetical: true,
+        load: (ref) async => pick(artistSongGroups(ref.read(allSongsProvider).valueOrNull ?? artist.songs, name)),
+      ),
+    ));
+  }
+
+  Widget _buildStat(String value, String label, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(value, style: AppTextStyles.headingMedium),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(label, style: AppTextStyles.bodySmallSecondary),
+              const Icon(Icons.chevron_right_rounded, size: 16, color: AppColors.textTertiary),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The artist's albums and singles: full albums from the library that hold
+/// at least one of the artist's own songs (as main artist).
+List<Album> artistAlbums(WidgetRef ref, String name) {
+  final library = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
+  final g = artistSongGroups(library, name);
+  final ids = {for (final s in [...g[ArtistSongFilter.solo]!, ...g[ArtistSongFilter.withFeatures]!]) s.id};
+  final all = (ref.watch(allAlbumsProvider).valueOrNull as List<Album>?) ?? const <Album>[];
+  return all.where((a) => a.id != 'unknown' && a.songs.any((s) => ids.contains(s.id))).toList()
+    ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+}
+
+class ArtistAlbumsScreen extends ConsumerWidget {
+  final String artistName;
+  const ArtistAlbumsScreen({super.key, required this.artistName});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final albums = artistAlbums(ref, artistName);
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(title: Text('$artistName · Albums', style: AppTextStyles.headingSmall)),
+      bottomNavigationBar: const SafeArea(top: false, child: MiniPlayer()),
+      body: albums.isEmpty
+          ? Center(child: Text('No albums', style: AppTextStyles.bodyMediumSecondary))
+          : GridView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 16,
+                crossAxisSpacing: 16,
+                childAspectRatio: 0.74,
+              ),
+              itemCount: albums.length,
+              itemBuilder: (context, i) {
+                final a = albums[i];
+                return InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => AlbumDetailScreen(album: a)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      LayoutBuilder(
+                        builder: (_, box) => AlbumArtDisplay(
+                          key: ValueKey('album_${a.id}'),
+                          artPath: a.albumArtPath,
+                          songId: int.tryParse(a.coverSong?.id ?? ''),
+                          title: a.title,
+                          size: box.maxWidth,
+                          borderRadius: 8,
+                          showShadow: false,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(a.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.bodyMedium),
+                      Text(
+                        '${a.isSingle ? 'Single' : 'Album'} · ${songCountLabel(a.songCount)}',
+                        maxLines: 1,
+                        style: AppTextStyles.bodySmallSecondary,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
     );
   }
 }
