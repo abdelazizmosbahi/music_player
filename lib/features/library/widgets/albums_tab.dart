@@ -1,3 +1,4 @@
+import '../../../core/utils/plural.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
@@ -146,7 +147,7 @@ class AlbumsTab extends ConsumerWidget {
                   Text(album.title,
                       style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
                       maxLines: 1, overflow: TextOverflow.ellipsis),
-                  Text('${album.artist} · ${album.songCount} ${album.songCount == 1 ? 'song' : 'songs'}',
+                  Text('${album.artist} · ${songCountLabel(album.songCount)}',
                       style: AppTextStyles.bodySmallSecondary,
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                 ],

@@ -1,4 +1,5 @@
 import '../../data/models/song.dart';
+import '../../core/utils/plural.dart';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import '../../services/song_file_actions.dart';
@@ -75,7 +76,7 @@ class AlbumDetailScreen extends ConsumerWidget {
                   const SizedBox(width: 8),
                   Text('•', style: AppTextStyles.bodyMediumSecondary),
                   const SizedBox(width: 8),
-                  Text('${album.songCount} songs', style: AppTextStyles.bodyMediumSecondary),
+                  Text(songCountLabel(album.songCount), style: AppTextStyles.bodyMediumSecondary),
                 ],
               ),
             ),
@@ -278,7 +279,7 @@ class AlbumDetailScreen extends ConsumerWidget {
     nav.pop();
     messenger.showSnackBar(SnackBar(
       content: Text(inFiles == songs.length
-          ? 'Album cover changed for ${songs.length} songs'
+          ? 'Album cover changed for ${songCountLabel(songs.length)}'
           : 'Album cover changed in the app ($inFiles of ${songs.length} files updated)'),
     ));
   }

@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import '../../core/utils/plural.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
@@ -72,7 +73,7 @@ class _ExcludedFoldersScreenState extends ConsumerState<ExcludedFoldersScreen> {
                   itemBuilder: (_, i) => ListTile(
                     leading: const Icon(Icons.folder_rounded, color: AppColors.textSecondary),
                     title: Text(dirs[i].split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text('${_pretty(dirs[i])} · ${counts[dirs[i]]} songs',
+                    subtitle: Text('${_pretty(dirs[i])} · ${songCountLabel(counts[dirs[i]] ?? 0)}',
                         maxLines: 2, overflow: TextOverflow.ellipsis, style: AppTextStyles.bodySmallSecondary),
                     onTap: () => Navigator.pop(ctx, dirs[i]),
                   ),

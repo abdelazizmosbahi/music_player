@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/utils/plural.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -19,7 +20,7 @@ Future<bool> showAddToPlaylistSheet(BuildContext context, WidgetRef ref, List<So
   if (added != null) {
     ref.invalidate(playlistsProvider);
     messenger.showSnackBar(SnackBar(
-      content: Text('Added ${songs.length == 1 ? '"${songs.first.title}"' : '${songs.length} songs'} to $added'),
+      content: Text('Added ${songs.length == 1 ? '"${songs.first.title}"' : songCountLabel(songs.length)} to $added'),
     ));
     return true;
   }
@@ -84,7 +85,7 @@ class _AddToPlaylistSheetState extends ConsumerState<_AddToPlaylistSheet> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
               child: Text(
-                widget.songs.length == 1 ? 'Add to playlist' : 'Add ${widget.songs.length} songs to playlist',
+                widget.songs.length == 1 ? 'Add to playlist' : 'Add ${songCountLabel(widget.songs.length)} to playlist',
                 style: AppTextStyles.headingSmall,
               ),
             ),
@@ -113,7 +114,7 @@ class _AddToPlaylistSheetState extends ConsumerState<_AddToPlaylistSheet> {
                       child: const Icon(Icons.queue_music_rounded, color: AppColors.textSecondary),
                     ),
                     title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text('${p.songIds.length} songs', style: AppTextStyles.bodySmallSecondary),
+                    subtitle: Text(songCountLabel(p.songIds.length), style: AppTextStyles.bodySmallSecondary),
                     onTap: _busy ? null : () => _addTo(p.id, p.name),
                   );
                 },

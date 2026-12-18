@@ -1,3 +1,4 @@
+import '../../core/utils/plural.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -311,7 +312,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     showShadow: false,
                   ),
                   title: Text(a.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(' ·  songs',
+                  subtitle: Text('${a.artist} · ${songCountLabel(a.songCount)}',
                       style: AppTextStyles.bodySmallSecondary, maxLines: 1, overflow: TextOverflow.ellipsis),
                   onTap: () {
                     _saveSearch(_query);

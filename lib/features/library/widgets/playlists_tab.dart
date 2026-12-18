@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/utils/plural.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -86,7 +87,7 @@ class PlaylistsTab extends ConsumerWidget {
                   leading: PlaylistCover(playlist: playlist, size: 56),
                   title: Text(playlist.name, style: AppTextStyles.bodyLarge,
                     maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text('${playlist.songCount} songs',
+                  subtitle: Text(songCountLabel(playlist.songCount),
                     style: AppTextStyles.bodySmallSecondary),
                   trailing: PopupMenuButton(
                     icon: const Icon(Icons.more_vert_rounded, size: 20, color: AppColors.textTertiary),

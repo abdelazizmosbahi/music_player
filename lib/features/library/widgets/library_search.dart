@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/utils/plural.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -129,7 +130,7 @@ class LibrarySearchResults extends ConsumerWidget {
                 showShadow: false,
               ),
               title: Text(a.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text('${a.artist} · ${a.songCount} songs', style: AppTextStyles.bodySmallSecondary),
+              subtitle: Text('${a.artist} · ${songCountLabel(a.songCount)}', style: AppTextStyles.bodySmallSecondary),
               onTap: () => selecting
                   ? toggleAlbum(a)
                   : Navigator.of(context).push(
@@ -148,7 +149,7 @@ class LibrarySearchResults extends ConsumerWidget {
                 child: const Icon(Icons.queue_music_rounded, color: AppColors.accent),
               ),
               title: Text(p.name),
-              subtitle: Text('${p.songIds.length} songs', style: AppTextStyles.bodySmallSecondary),
+              subtitle: Text(songCountLabel(p.songIds.length), style: AppTextStyles.bodySmallSecondary),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => PlaylistDetailScreen(playlist: p)),
               ),
@@ -178,7 +179,7 @@ class LibrarySearchResults extends ConsumerWidget {
             ListTile(
               leading: const SizedBox(width: 50, child: Icon(Icons.folder_rounded, color: AppColors.accent)),
               title: Text(f.name),
-              subtitle: Text('${f.totalSongs} songs', style: AppTextStyles.bodySmallSecondary),
+              subtitle: Text(songCountLabel(f.totalSongs), style: AppTextStyles.bodySmallSecondary),
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => SongListScreen(
                   title: f.name,

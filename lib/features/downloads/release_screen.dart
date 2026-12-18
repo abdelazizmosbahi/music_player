@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../core/utils/plural.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
@@ -133,7 +134,7 @@ class _ReleaseScreenState extends ConsumerState<ReleaseScreen> {
                                 Text(r.artist, style: AppTextStyles.bodyMediumSecondary),
                                 const SizedBox(height: 4),
                                 Text(
-                                  [r.year, if (d.genre.isNotEmpty) d.genre, '${d.tracks.length} songs']
+                                  [r.year, if (d.genre.isNotEmpty) d.genre, songCountLabel(d.tracks.length)]
                                       .where((s) => s.isNotEmpty)
                                       .join(' · '),
                                   style: AppTextStyles.bodySmallSecondary,
@@ -173,7 +174,7 @@ class _ReleaseScreenState extends ConsumerState<ReleaseScreen> {
                           ),
                           onPressed: () => _download([for (var i = 0; i < d.tracks.length; i++) i]),
                           icon: const Icon(Icons.download_rounded),
-                          label: Text(d.tracks.length == 1 ? 'Download' : 'Download all ${d.tracks.length} songs'),
+                          label: Text(d.tracks.length == 1 ? 'Download' : 'Download all ${songCountLabel(d.tracks.length)}'),
                         ),
                       ),
                     const SizedBox(height: 8),

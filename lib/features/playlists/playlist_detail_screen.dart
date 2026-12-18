@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/utils/plural.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/app_colors.dart';
@@ -64,7 +65,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     messenger.showSnackBar(SnackBar(
       content: GestureDetector(
         onTap: messenger.hideCurrentSnackBar,
-        child: Text(songs.length == 1 ? 'Removed "${songs.first.title}"' : 'Removed ${songs.length} songs'),
+        child: Text(songs.length == 1 ? 'Removed "${songs.first.title}"' : 'Removed ${songCountLabel(songs.length)}'),
       ),
       persist: false,
       duration: const Duration(seconds: 5),

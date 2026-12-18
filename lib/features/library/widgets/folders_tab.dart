@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/utils/plural.dart';
 import '../../../services/app_features.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
@@ -175,7 +176,7 @@ class _FoldersTabState extends ConsumerState<FoldersTab> {
                         subtitle: Text(
                           [
                             if (f.children.isNotEmpty) '${f.children.length} folders',
-                            '${f.totalSongs} songs',
+                            songCountLabel(f.totalSongs),
                           ].join(' · '),
                           style: AppTextStyles.bodySmallSecondary,
                         ),

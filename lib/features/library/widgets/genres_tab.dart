@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/utils/plural.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../data/models/song.dart';
@@ -116,7 +117,7 @@ class GenresTab extends ConsumerWidget {
                               overflow: TextOverflow.ellipsis,
                               style: AppTextStyles.headingSmall.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
                           const Spacer(),
-                          Text('${g.songs.length} songs',
+                          Text(songCountLabel(g.songs.length),
                               style: AppTextStyles.bodySmall.copyWith(color: Colors.white70)),
                         ],
                       ),
