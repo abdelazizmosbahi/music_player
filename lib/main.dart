@@ -1,3 +1,5 @@
+import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit_config.dart';
+import 'services/trash_service.dart';
 import 'services/loudness_service.dart';
 import 'services/custom_artist_photos.dart';
 import 'dart:async';
@@ -47,7 +49,10 @@ Future<void> main() async {
 
   unawaited(SongInfoBackup.load());
   unawaited(CustomArtistPhotos.load());
+  unawaited(TrashService.instance.purgeOld()); // over 30 days in the Trash
   await LoudnessService.instance.load();
+  // FFmpeg keeps every past run's logs in memory: keep only a few.
+  unawaited(FFmpegKitConfig.setSessionHistorySize(3));
   AutoRescan.instance.start();
 
   // Start with a stub so the UI can render immediately.

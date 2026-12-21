@@ -63,10 +63,14 @@ class ExcludedFolders {
   /// table/alias whose file path column is [column]. Null when nothing excluded.
   static Future<(String, List<Object>)?> sqlFilter([String column = 'filePath']) async {
     final list = await load();
-    if (list.isEmpty) return null;
     // Case-insensitive: "PhoneRecord" and "phonerecord" are the same folder.
-    final where = list.map((_) => 'LOWER($column) NOT LIKE ? ' r"ESCAPE '\'").join(' AND ');
+    // LocalWave's Trash is always left out.
+    final where = [
+      '$column NOT LIKE ?',
+      ...list.map((_) => 'LOWER($column) NOT LIKE ? ' r"ESCAPE '\'"),
+    ].join(' AND ');
     final args = [
+      '%/.LocalWaveTrash/%',
       for (final f in list) '${f.toLowerCase().replaceAll('%', r'\%').replaceAll('_', r'\_')}/%',
     ];
     return ('($where)', args.cast<Object>());

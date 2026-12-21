@@ -53,6 +53,8 @@ enum Feature {
   alphabetBar('A–Z scroll bar', 'Letters on the side of long lists', Icons.sort_by_alpha_rounded, 'Library'),
   backToTop('Back-to-top button', null, Icons.vertical_align_top_rounded, 'Library'),
   pullToRefresh('Pull down to rescan', 'Pull a list down to look for new music', Icons.refresh_rounded, 'Library'),
+  trash('Trash', 'Deleted songs wait 30 days in the Trash (Library > Trash) before they are gone',
+      Icons.delete_sweep_rounded, 'Library'),
   healthCheck('Check my music files', 'Find duplicates, low quality, distorted or cut-off songs (Settings > Library)',
       Icons.health_and_safety_rounded, 'Library');
 

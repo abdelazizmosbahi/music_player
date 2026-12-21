@@ -1,3 +1,4 @@
+import 'trash_screen.dart';
 import 'package:flutter/material.dart';
 import '../../services/app_features.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -155,9 +156,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 : Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Your Library', style: AppTextStyles.displaySmall)
-                    .animate()
-                    .fadeIn(duration: 300.ms),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text('Your Library', style: AppTextStyles.displaySmall)
+                        .animate()
+                        .fadeIn(duration: 300.ms),
+                  ),
+                ),
                 Row(
                   children: [
                     IconButton(
@@ -176,6 +183,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                       icon: const Icon(Icons.sort_rounded, size: 22),
                       tooltip: 'Sort',
                     ),
+                    if (ref.watch(featureProvider(Feature.trash)))
+                      IconButton(
+                        onPressed: () => Navigator.of(context)
+                            .push(MaterialPageRoute<void>(builder: (_) => const TrashScreen())),
+                        icon: const Icon(Icons.delete_sweep_outlined, size: 22),
+                        tooltip: 'Trash',
+                      ),
                     IconButton(
                       onPressed: () => CreatePlaylistDialog.show(context, onCreate: (name, desc) async {
                         await ref.read(playlistRepositoryProvider).createPlaylist(name: name, description: desc);

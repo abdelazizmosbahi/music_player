@@ -1,3 +1,5 @@
+import 'app_features.dart';
+import 'trash_service.dart';
 import 'task_queue.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -82,6 +84,17 @@ Future<String> saveSongEdits(WidgetRef ref, Song song, Song updated, {String? ne
   }
 }
 
+bool get _trashOn => AppFeatures.isOn(Feature.trash);
+
+/// To the Trash (30 days) when it's on, otherwise deleted for good.
+Future<void> _deleteFile(Song song) async {
+  if (_trashOn) {
+    await TrashService.instance.moveToTrash(song);
+  } else {
+    await NativeBridge.deleteSong(song.id, song.filePath);
+  }
+}
+
 /// Asks for confirmation, then deletes the song file from the phone.
 /// Returns true when it was deleted.
 Future<bool> confirmAndDeleteSong(BuildContext context, WidgetRef ref, Song song) async {
@@ -90,12 +103,14 @@ Future<bool> confirmAndDeleteSong(BuildContext context, WidgetRef ref, Song song
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: AppColors.card,
-      icon: const Icon(Icons.delete_forever_rounded, color: AppColors.error, size: 32),
+      icon: Icon(_trashOn ? Icons.delete_outline_rounded : Icons.delete_forever_rounded,
+          color: AppColors.error, size: 32),
       title: const Text('Delete this song?'),
-      content: Text(
-        '"${song.title}" will be permanently deleted from your phone.\n\n$name\n\n'
-        'It is also removed from your playlists. This can\'t be undone.',
-      ),
+      content: Text(_trashOn
+          ? '"${song.title}" will be moved to the Trash for 30 days.\n\n$name\n\n'
+              'You can restore it from Library > Trash, with its playlists and info.'
+          : '"${song.title}" will be permanently deleted from your phone.\n\n$name\n\n'
+              'It is also removed from your playlists. This can\'t be undone.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
         FilledButton(
@@ -113,7 +128,7 @@ Future<bool> confirmAndDeleteSong(BuildContext context, WidgetRef ref, Song song
     return false;
   }
   try {
-    await NativeBridge.deleteSong(song.id, song.filePath);
+    await _deleteFile(song);
   } catch (e) {
     messenger?.showSnackBar(SnackBar(content: Text("Couldn't delete: ${e is PlatformException ? e.message : e}")));
     return false;
@@ -121,7 +136,7 @@ Future<bool> confirmAndDeleteSong(BuildContext context, WidgetRef ref, Song song
   await _app.read(audioServiceProvider).removeSongEverywhere(song.id);
   await _app.read(mediaRepositoryProvider).deleteSong(song.id);
   scheduleRefresh();
-  messenger?.showSnackBar(SnackBar(content: Text('Deleted "${song.title}"')));
+  messenger?.showSnackBar(SnackBar(content: Text(_trashOn ? 'Moved "${song.title}" to the Trash' : 'Deleted "${song.title}"')));
   return true;
 }
 
@@ -265,8 +280,9 @@ Future<int> confirmAndDeleteSongs(BuildContext context, WidgetRef ref, List<Song
       content: Text(
         '${songs.take(5).map((s) => '• ${s.title}').join('\n')}'
         '${songs.length > 5 ? '\n…and ${songs.length - 5} more' : ''}\n\n'
-        'These files will be permanently deleted from your phone and removed from your playlists. '
-        'This can\'t be undone.',
+        '${_trashOn ? 'They will be moved to the Trash for 30 days (Library > Trash), and can be restored '
+            'with their playlists and info.' : 'These files will be permanently deleted from your phone and '
+            'removed from your playlists. This can\'t be undone.'}',
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -289,9 +305,11 @@ Future<int> confirmAndDeleteSongs(BuildContext context, WidgetRef ref, List<Song
     songs,
     (song) async {
       try {
-        await NativeBridge.deleteSong(song.id, song.filePath);
+        await _deleteFile(song);
       } on PlatformException catch (e) {
         throw e.message ?? 'delete failed';
+      } on FileSystemException catch (e) {
+        throw e.message;
       }
       await _app.read(audioServiceProvider).removeSongEverywhere(song.id);
       await _app.read(mediaRepositoryProvider).deleteSong(song.id);
@@ -299,7 +317,7 @@ Future<int> confirmAndDeleteSongs(BuildContext context, WidgetRef ref, List<Song
       scheduleRefresh();
     },
     summary: (t) => t.failed == 0 && !t.cancelled
-        ? 'Deleted ${t.done} songs'
+        ? (_trashOn ? 'Moved ${t.done} songs to the Trash' : 'Deleted ${t.done} songs')
         : 'Deleted ${t.done - t.failed} of ${t.total} songs${t.firstError == null ? '' : ' (${t.firstError})'}',
   );
   return songs.length;
