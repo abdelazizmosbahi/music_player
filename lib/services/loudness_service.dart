@@ -133,7 +133,7 @@ class LoudnessService {
   static Future<(double, double)?> measure(String path) async {
     try {
       final session = await FFmpegKit.executeWithArguments(
-          ['-hide_banner', '-nostats', '-i', path, '-filter_complex', 'ebur128=peak=true', '-f', 'null', '-']);
+          ['-hide_banner', '-nostats', '-i', path, '-filter_complex', 'ebur128=peak=true:framelog=verbose', '-f', 'null', '-']);
       final out = await session.getAllLogsAsString() ?? '';
       final summary = out.substring(max(0, out.lastIndexOf('Summary:')));
       final i = RegExp(r'I:\s+(-?[\d.]+)\s+LUFS').firstMatch(summary);
