@@ -79,6 +79,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   List<Widget> _menu() => [
         const SizedBox(height: 8),
+        // One switch: Simple (library, player, lyrics, playlists) or Full.
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Material(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(14),
+            child: SwitchListTile(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              secondary: const Icon(Icons.spa_rounded, color: AppColors.accent),
+              title: Text('Simple mode', style: AppTextStyles.bodyLarge),
+              subtitle: Text(
+                ref.watch(appFeaturesProvider.notifier).simple
+                    ? 'Library, player, lyrics and playlists only. Turn off for everything'
+                    : 'Show only library, player, lyrics and playlists. Nothing is deleted',
+                style: AppTextStyles.bodySmallSecondary,
+              ),
+              value: ref.watch(appFeaturesProvider.select((_) => AppFeatures.instance.simple)),
+              onChanged: (v) => AppFeatures.instance.setSimple(v),
+            ),
+          ),
+        ),
         for (final sec in SettingsSection.values)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -220,7 +241,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         subtitle: f.subtitle == null ? null : Text(f.subtitle!, style: AppTextStyles.bodySmallSecondary),
         value: on[f] ?? true,
         activeThumbColor: AppColors.accent,
-        onChanged: (v) => n.set(f, v),
+        onChanged: AppFeatures.hiddenBySimple(f) ? null : (v) => n.set(f, v),
       ));
     }
     out.add(Padding(
@@ -280,7 +301,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           subtitle: f.subtitle == null ? null : Text(f.subtitle!, style: AppTextStyles.bodySmallSecondary),
           value: on[f] ?? true,
           activeThumbColor: AppColors.accent,
-          onChanged: (v) => n.set(f, v),
+          onChanged: AppFeatures.hiddenBySimple(f) ? null : (v) => n.set(f, v),
         ),
       const SizedBox(height: 40),
     ];

@@ -65,9 +65,39 @@ enum Feature {
   String get _key => 'feature_$name';
 }
 
+/// Simple mode keeps the library, player, lyrics and playlists; these are
+/// hidden while it's on (your Full-mode switches are kept, never changed).
+const _hiddenInSimple = {
+  Feature.musicVideos, Feature.songStories, Feature.upNextCard, Feature.fixSongInfo,
+  Feature.playerShare, Feature.playerEq, Feature.fixInfoMenu, Feature.restoreInfo,
+  Feature.moveSong, Feature.ringtoneMaker, Feature.downloads, Feature.tabFolders,
+  Feature.tabGenres, Feature.artistPhotos, Feature.artistFilters, Feature.folderTapSelects,
+  Feature.healthCheck,
+};
+
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {
   AppFeatures._() : super({for (final f in Feature.values) f: true}) {
     _load();
+  }
+
+  static const _kSimple = 'simple_mode';
+
+  /// The switches as you set them (Full mode).
+  Map<Feature, bool> _mine = {for (final f in Feature.values) f: true};
+  bool _simple = false;
+  bool get simple => _simple;
+
+  static bool hiddenBySimple(Feature f) => instance._simple && _hiddenInSimple.contains(f);
+
+  void _publish() => state = {
+        for (final f in Feature.values) f: (_mine[f] ?? true) && !(_simple && _hiddenInSimple.contains(f)),
+      };
+
+  /// Simple ↔ Full. Nothing is deleted and your own switches stay as they were.
+  Future<void> setSimple(bool on) async {
+    _simple = on;
+    _publish();
+    await (await SharedPreferences.getInstance()).setBool(_kSimple, on);
   }
 
   /// App-wide instance, so services can check features too.
@@ -77,14 +107,17 @@ class AppFeatures extends StateNotifier<Map<Feature, bool>> {
 
   Future<void> _load() async {
     final p = await SharedPreferences.getInstance();
-    state = {
+    _mine = {
       for (final f in Feature.values)
         f: p.getBool(f._key) ?? (f == Feature.fixSongInfo ? p.getBool('offer_fix_song_info') : null) ?? true,
     };
+    _simple = p.getBool(_kSimple) ?? false;
+    _publish();
   }
 
   Future<void> set(Feature f, bool on) async {
-    state = {...state, f: on};
+    _mine = {..._mine, f: on};
+    _publish();
     await (await SharedPreferences.getInstance()).setBool(f._key, on);
   }
 }
