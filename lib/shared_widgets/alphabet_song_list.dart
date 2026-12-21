@@ -1,4 +1,8 @@
+import 'dart:async';
 import 'dart:math';
+import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/app_features.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -243,7 +247,7 @@ class _AlphabetSongListState extends State<AlphabetSongList> {
               ),
             ),
           ),
-        if (_dragLetter != null)
+        if (_dragLetter != null && !alphabetDial.value) // the dial shows the letter itself
           Center(
             child: Container(
               width: 104,
@@ -301,20 +305,175 @@ class BackToTopButton extends StatelessWidget {
 
 // ─── Alphabet bar ──────────────────────────────────────────────
 
-class AlphabetBar extends StatelessWidget {
+/// Straight A–Z bar, or (Settings) a dial like an old rotary phone: while
+/// you hold it, the letters turn on an arc under a fixed selector at
+/// 9 o'clock.
+final alphabetDial = ValueNotifier<bool>(true);
+
+Future<void> loadAlphabetStyle() async {
+  final p = await SharedPreferences.getInstance();
+  alphabetDial.value = p.getBool('alphabet_dial') ?? true;
+}
+
+Future<void> setAlphabetDial(bool on) async {
+  alphabetDial.value = on;
+  await (await SharedPreferences.getInstance()).setBool('alphabet_dial', on);
+}
+
+class AlphabetBar extends StatefulWidget {
   final List<String> letters;
   final String? active;
   final ValueChanged<String> onLetter;
   final VoidCallback onEnd;
-  const AlphabetBar({required this.letters, required this.onLetter, required this.onEnd, this.active});
+  const AlphabetBar({super.key, required this.letters, required this.onLetter, required this.onEnd, this.active});
+
+  @override
+  State<AlphabetBar> createState() => _AlphabetBarState();
+}
+
+class _AlphabetBarState extends State<AlphabetBar> with SingleTickerProviderStateMixin {
+  List<String> get letters => widget.letters;
+  String? get active => widget.active;
+  ValueChanged<String> get onLetter => widget.onLetter;
+  VoidCallback get onEnd => widget.onEnd;
+
+  // ─── Dial ───
+  static const _step = 26.0; // finger travel per letter
+  static const _dTheta = 0.27; // radians between letters on the arc
+  static const _radius = 150.0;
+  late final AnimationController _spin = AnimationController.unbounded(vsync: this)..addListener(_onSpin);
+  bool _dialOn = false;
+  double _r = 0; // dial position (letter index, fractional)
+  double _cy = 0; // dial center height
+  int _last = -1;
+  Timer? _fold;
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    _fold?.cancel();
+    super.dispose();
+  }
+
+  void _select(double r) {
+    _r = r.clamp(0.0, letters.length - 1.0);
+    final i = _r.round();
+    if (i != _last) {
+      _last = i;
+      HapticFeedback.selectionClick();
+      onLetter(letters[i]);
+    }
+    setState(() {});
+  }
+
+  void _onSpin() => _select(_spin.value);
+
+  void _dialStart(Offset p, double barHeight) {
+    _fold?.cancel();
+    _spin.stop();
+    final idx = active == null ? (p.dy / barHeight * letters.length).floor() : letters.indexOf(active!);
+    _cy = p.dy;
+    _last = -1;
+    _dialOn = true;
+    _select(idx.clamp(0, letters.length - 1).toDouble());
+  }
+
+  void _dialEnd(double velocity) {
+    // A fling keeps turning, then snaps onto a letter.
+    final sim = FrictionSimulation(0.12, _r, velocity / _step);
+    final end = sim.finalX.clamp(0.0, letters.length - 1.0).roundToDouble();
+    _spin.value = _r;
+    _spin
+        .animateWith(SpringSimulation(const SpringDescription(mass: 1, stiffness: 60, damping: 14), _r, end,
+            velocity / _step))
+        .whenComplete(() {
+      _select(end);
+      _fold = Timer(const Duration(milliseconds: 600), () {
+        if (!mounted) return;
+        setState(() => _dialOn = false);
+        onEnd();
+      });
+    });
+  }
+
+  Widget _dial(double barHeight) {
+    final children = <Widget>[];
+    for (var i = 0; i < letters.length; i++) {
+      final d = i - _r;
+      if (d.abs() > 6) continue;
+      final theta = pi + d * _dTheta; // 9 o'clock = selected; 7–11 o'clock visible
+      final x = _radius * cos(theta) + _radius * 0.25;
+      final y = _cy + _radius * sin(theta);
+      final near = (1 - d.abs() / 6).clamp(0.0, 1.0);
+      final sel = d.abs() < 0.5;
+      children.add(Positioned(
+        left: x,
+        top: y - 20,
+        child: Opacity(
+          opacity: near,
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Center(
+              child: Text(letters[i],
+                  style: TextStyle(
+                    fontSize: 14 + 16 * pow(near, 3).toDouble(),
+                    fontWeight: FontWeight.w900,
+                    color: sel ? AppColors.accent : AppColors.textSecondary,
+                  )),
+            ),
+          ),
+        ),
+      ));
+    }
+    return IgnorePointer(
+      child: SizedBox(
+        width: 40,
+        height: barHeight,
+        child: Stack(clipBehavior: Clip.none, children: [
+          // Dark disk, then the fixed selector at 9 o'clock.
+          Positioned(
+            left: _radius * 0.25 + 20 - _radius,
+            top: _cy - _radius,
+            child: Container(
+              width: _radius * 2,
+              height: _radius * 2,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.black.withValues(alpha: 0.55),
+              ),
+            ),
+          ),
+          Positioned(
+            left: -_radius * 0.75 + 20 - 26,
+            top: _cy - 26,
+            child: Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppColors.accent.withValues(alpha: 0.16),
+                border: Border.all(color: AppColors.accent, width: 2),
+              ),
+            ),
+          ),
+          ...children,
+        ]),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Consumer(
-        builder: (context, ref, _) =>
-            ref.watch(featureProvider(Feature.alphabetBar)) ? _bar(context) : const SizedBox.shrink(),
+        builder: (context, ref, _) => ref.watch(featureProvider(Feature.alphabetBar))
+            ? ValueListenableBuilder<bool>(
+                valueListenable: alphabetDial,
+                builder: (context, dial, _) => _bar(context, dial),
+              )
+            : const SizedBox.shrink(),
       );
 
-  Widget _bar(BuildContext context) {
+  Widget _bar(BuildContext context, bool dial) {
     return LayoutBuilder(builder: (context, box) {
       final height = box.maxHeight;
       // ALWAYS show every letter that has songs (and #). Letters shrink to fit
@@ -328,6 +487,24 @@ class AlphabetBar extends StatelessWidget {
         onLetter(letters[(f * letters.length).floor()]);
       }
 
+      if (dial) {
+        return Align(
+          alignment: Alignment.center,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onVerticalDragStart: (d) => _dialStart(d.localPosition, barHeight),
+            onVerticalDragUpdate: (d) => _select(_r + d.delta.dy / _step),
+            onVerticalDragEnd: (d) => _dialEnd(d.primaryVelocity ?? 0),
+            onTapDown: (d) => hit(d.localPosition),
+            onTapUp: (_) => onEnd(),
+            child: Stack(clipBehavior: Clip.none, children: [
+              Opacity(opacity: _dialOn ? 0 : 1, child: _straight(barHeight, slot, shown)),
+              if (_dialOn) _dial(barHeight),
+            ]),
+          ),
+        );
+      }
+
       return Align(
         alignment: Alignment.center,
         child: GestureDetector(
@@ -338,7 +515,13 @@ class AlphabetBar extends StatelessWidget {
           onVerticalDragStart: (d) => hit(d.localPosition),
           onVerticalDragUpdate: (d) => hit(d.localPosition),
           onVerticalDragEnd: (_) => onEnd(),
-          child: Container(
+          child: _straight(barHeight, slot, shown),
+        ),
+      );
+    });
+  }
+
+  Widget _straight(double barHeight, double slot, List<String> shown) => Container(
             width: 40,
             height: barHeight,
             decoration: BoxDecoration(
@@ -380,9 +563,5 @@ class AlphabetBar extends StatelessWidget {
                   ),
               ],
             ),
-          ),
-        ),
-      );
-    });
-  }
+          );
 }

@@ -176,7 +176,7 @@ class _LetterBarScopeState extends State<LetterBarScope> {
               ),
             ),
           ),
-        if (_drag != null)
+        if (_drag != null && !alphabetDial.value)
           Center(
             child: Container(
               width: 104,

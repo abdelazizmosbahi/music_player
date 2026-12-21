@@ -9,7 +9,7 @@ import '../../../providers/media_provider.dart';
 import '../../../shared_widgets/song_tile.dart';
 import '../../playlists/add_to_playlist_sheet.dart';
 import '../../../core/back_dispatcher.dart';
-import '../../../shared_widgets/alphabet_song_list.dart' show AlphabetBar;
+import '../../../shared_widgets/alphabet_song_list.dart' show AlphabetBar, alphabetDial;
 
 // ─── Sorting ───────────────────────────────────────────────────
 
@@ -350,7 +350,7 @@ class _SongsTabState extends ConsumerState<SongsTab> {
                           ),
                         ),
                       ),
-                    if (_dragLetter != null)
+                    if (_dragLetter != null && !alphabetDial.value)
                       Center(
                         child: Container(
                           width: 104,

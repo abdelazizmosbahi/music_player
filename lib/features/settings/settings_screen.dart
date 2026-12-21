@@ -1,3 +1,4 @@
+import '../../shared_widgets/alphabet_song_list.dart' show alphabetDial, setAlphabetDial;
 import '../health/health_check_screen.dart';
 import '../../services/loudness_service.dart';
 import 'dart:io';
@@ -308,6 +309,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   List<Widget> _libraryItems() => [
+          ValueListenableBuilder<bool>(
+            valueListenable: alphabetDial,
+            builder: (context, dial, _) => _buildSwitchTile(
+              title: 'A–Z bar as a dial',
+              subtitle: dial
+                  ? 'Hold the letters bar: letters turn on a dial like an old phone'
+                  : 'Straight letters bar',
+              value: dial,
+              onChanged: setAlphabetDial,
+            ),
+          ),
           if (ref.watch(featureProvider(Feature.healthCheck)))
             _buildActionTile(
               title: 'Check my music files',
