@@ -1,3 +1,4 @@
+import '../health/health_check_screen.dart';
 import '../../services/loudness_service.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -286,6 +287,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   List<Widget> _libraryItems() => [
+          if (ref.watch(featureProvider(Feature.healthCheck)))
+            _buildActionTile(
+              title: 'Check my music files',
+              subtitle: 'Duplicates, low quality, distortion, silences, cut-off endings',
+              icon: Icons.health_and_safety_rounded,
+              onTap: () => Navigator.of(context)
+                  .push(MaterialPageRoute<void>(builder: (_) => const HealthCheckScreen())),
+            ),
           _buildActionTile(
             title: 'Rescan Music',
             subtitle: 'Scan device for new music files',

@@ -28,6 +28,7 @@ class TaskQueue extends ChangeNotifier {
   Future<void> _chain = Future.value();
 
   BgTask? get current => _current;
+  bool get busy => _current != null || _pending.isNotEmpty;
   int get waiting => _pending.length;
 
   /// Queues [work] for every item. [summary] builds the message shown when

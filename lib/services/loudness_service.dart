@@ -1,3 +1,4 @@
+import 'task_queue.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
@@ -105,7 +106,8 @@ class LoudnessService {
     _scanning = true;
     try {
       while (_todo.isNotEmpty) {
-        if ((isPlaying?.call() ?? false) && !await NativeBridge.isCharging()) {
+        // Waits while music plays (unless charging) or a bar task runs.
+        if (TaskQueue.instance.busy || (isPlaying?.call() ?? false) && !await NativeBridge.isCharging()) {
           await Future<void>.delayed(const Duration(seconds: 20)); // wait for a pause
           continue;
         }
