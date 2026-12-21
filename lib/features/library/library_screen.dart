@@ -1,3 +1,4 @@
+import '../collection/collection.dart';
 import '../vault/vault.dart';
 import 'trash_screen.dart';
 import 'package:flutter/material.dart';
@@ -166,7 +167,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                         .fadeIn(duration: 300.ms),
                   ),
                 ),
-                Row(
+                IconButtonTheme(
+                  data: IconButtonThemeData(
+                    style: IconButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.all(6),
+                      minimumSize: const Size(38, 38),
+                    ),
+                  ),
+                  child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
                       onPressed: () => setState(() {
@@ -184,6 +194,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                       icon: const Icon(Icons.sort_rounded, size: 22),
                       tooltip: 'Sort',
                     ),
+                    if (ref.watch(featureProvider(Feature.collection)))
+                      IconButton(
+                        onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(builder: (_) => const CollectionScreen())),
+                        icon: const Icon(Icons.fact_check_rounded, size: 22),
+                        tooltip: 'Collection',
+                      ),
                     if (ref.watch(featureProvider(Feature.vault)))
                       IconButton(
                         onPressed: () => openVault(context),
@@ -207,7 +224,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                       tooltip: 'Create Playlist',
                     ),
                   ],
-                ),
+                )),
               ],
             ),
           ),

@@ -434,6 +434,28 @@ class BieberpediaSource {
     return info;
   }
 
+  /// Public helpers for the collection tracker (item 30).
+  static String cleanTitle(Song s) => _cleanTitle(s.title, s.filePath);
+  static String norm(String s) => _norm(s);
+
+  /// Raw wikitext of any page; null when offline or missing.
+  Future<String?> wikitext(String page) async {
+    final body = await _get(Uri.https(_host, '/api.php', {
+      'action': 'parse',
+      'page': page,
+      'prop': 'wikitext',
+      'redirects': '1',
+      'format': 'json',
+      'formatversion': '2',
+    }));
+    if (body == null) return null;
+    try {
+      return (jsonDecode(body) as Map)['parse']['wikitext'] as String;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static String _cleanTitle(String title, String path) {
     var t = title.trim();
     if (t.isEmpty || t.toLowerCase().startsWith('unknown')) {
