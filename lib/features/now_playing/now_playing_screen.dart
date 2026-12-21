@@ -1,3 +1,4 @@
+import '../../services/convert_service.dart';
 import 'swipe_cover.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import '../../services/playback_log.dart';
@@ -674,6 +675,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 onTap: () {
                   Navigator.pop(context);
                   moveSongToFolder(this.context, ref, song);
+                },
+              ),
+              if (AppFeatures.isOn(Feature.convert))
+              ListTile(
+                leading: const Icon(Icons.change_circle_outlined),
+                title: const Text('Convert into…'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showConvertSheet(this.context, [song]);
                 },
               ),
               if (AppFeatures.isOn(Feature.ringtoneMaker))

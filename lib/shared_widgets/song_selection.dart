@@ -1,3 +1,4 @@
+import '../services/convert_service.dart';
 import '../services/song_file_actions.dart';
 import 'package:flutter/material.dart';
 import '../services/app_features.dart';
@@ -164,7 +165,8 @@ class SelectionBottomBar extends ConsumerWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: Text('${picked.length} selected', style: AppTextStyles.labelLarge),
+                // Just the number: with all the buttons, "N selected" got too small to read.
+                child: Text('${picked.length}', style: AppTextStyles.headingSmall),
               ),
             ),
             IconButton(
@@ -205,6 +207,17 @@ class SelectionBottomBar extends ConsumerWidget {
                     },
               icon: const Icon(Icons.playlist_add_rounded, color: AppColors.accent),
             ),
+            if (ref.watch(featureProvider(Feature.convert)))
+              IconButton(
+                tooltip: 'Convert into…',
+                onPressed: none
+                    ? null
+                    : () async {
+                        await showConvertSheet(context, picked);
+                        selection.clear();
+                      },
+                icon: const Icon(Icons.change_circle_outlined),
+              ),
             if (ref.watch(featureProvider(Feature.moveSong)))
               IconButton(
                 tooltip: 'Move to folder',

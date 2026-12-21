@@ -31,6 +31,7 @@ enum Feature {
   restoreInfo('Restore original info', 'Shown only for songs whose info LocalWave changed',
       Icons.restore_rounded, 'Song menu'),
   moveSong('Move to folder', 'Move the song file to another folder', Icons.drive_file_move_rounded, 'Song menu'),
+  convert('Convert into…', 'Make a copy in M4A, FLAC, WAV or ALAC', Icons.change_circle_outlined, 'Song menu'),
   ringtoneMaker('Make ringtone', 'Ringtone cutter', Icons.content_cut_rounded, 'Song menu'),
   deleteSong('Delete song', 'Always asks first', Icons.delete_outline_rounded, 'Song menu'),
   // Home
