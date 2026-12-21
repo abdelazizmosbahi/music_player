@@ -7,6 +7,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.MediaScannerConnection
 import android.media.audiofx.DynamicsProcessing
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -122,6 +125,7 @@ class MainActivity : AudioServiceActivity() {
         super.onCreate(savedInstanceState)
         LockScreenWatcher.register(this)
         LockScreenWatcher.activity = WeakReference(this)
+        (getSystemService(Context.AUDIO_SERVICE) as AudioManager).registerAudioDeviceCallback(btCallback, Handler(Looper.getMainLooper()))
         handleLockIntent(intent)
     }
 
@@ -224,7 +228,24 @@ class MainActivity : AudioServiceActivity() {
         watchers.clear()
     }
 
+    // Car mode: tell Flutter when a Bluetooth audio device (car, headset…) connects.
+    private val btCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+            for (d in added) if (d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) {
+                channel?.invokeMethod("btAudioConnected", mapOf("name" to d.productName?.toString()))
+            }
+        }
+    }
+
+    private fun btAudioNames(): List<String> {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+            .mapNotNull { it.productName?.toString() }.distinct()
+    }
+
     override fun onDestroy() {
+        try { (getSystemService(Context.AUDIO_SERVICE) as AudioManager).unregisterAudioDeviceCallback(btCallback) } catch (_: Exception) {}
         try { contentResolver.unregisterContentObserver(mediaObserver) } catch (_: Exception) {}
         main.removeCallbacks(mediaChanged)
         stopWatching()
@@ -469,6 +490,8 @@ class MainActivity : AudioServiceActivity() {
                         window.attributes = lp
                         result.success(null)
                     }
+
+                    "btAudioDevices" -> result.success(btAudioNames())
 
                     "setKeepScreenOn" -> {
                         val enabled = call.argument<Boolean>("enabled") ?: false

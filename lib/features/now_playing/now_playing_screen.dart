@@ -1,3 +1,4 @@
+import '../car/car_mode.dart';
 import '../night/night_mode.dart';
 import '../moments/moments.dart';
 import '../capsules/memory_capsules.dart';
@@ -710,6 +711,16 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 onTap: () {
                   Navigator.pop(context);
                   showConvertSheet(this.context, [song]);
+                },
+              ),
+              if (AppFeatures.isOn(Feature.carMode))
+              ListTile(
+                leading: const Icon(Icons.directions_car_rounded),
+                title: const Text('Car mode'),
+                subtitle: const Text('Huge buttons, swipe anywhere to skip'),
+                onTap: () {
+                  Navigator.pop(context);
+                  CarMode.open(this.context);
                 },
               ),
               if (AppFeatures.isOn(Feature.nightMode)) const NightModeTile(),
