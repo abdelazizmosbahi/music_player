@@ -670,6 +670,11 @@ class MainActivity : AudioServiceActivity() {
                         }
                     }
 
+                    "isCharging" -> {
+                        val bm = getSystemService(BATTERY_SERVICE) as android.os.BatteryManager
+                        result.success(bm.isCharging)
+                    }
+
                     "syncFolders" -> {
                         io.execute {
                             val n = try { syncFolders() } catch (_: Exception) { 0 }

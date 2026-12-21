@@ -1,3 +1,6 @@
+import '../providers/media_provider.dart';
+import 'native_bridge.dart';
+import 'playback_log.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -76,8 +79,38 @@ class AutoSyncService {
       _pending = (song, data);
       return;
     }
-    unawaited(_run(song, data));
+    if (force) {
+      unawaited(_run(song, data));
+    } else {
+      unawaited(_runWhenQuiet(song, data));
+    }
   }
+
+  /// Whisper uses a lot of CPU, which can make playback stutter: while music
+  /// plays it waits for a pause, unless the phone is charging.
+  Future<void> _runWhenQuiet(Song song, LyricsData data) async {
+    final audio = appContainer?.read(audioServiceProvider);
+    bool playing() => audio?.handler.playing ?? false;
+    if (playing() && !await NativeBridge.isCharging()) {
+      _log('waiting for a pause before syncing "${song.title}"');
+      _waiting = (song, data);
+      _waitSub ??= audio!.handler.playingStream.listen((on) async {
+        final w = _waiting;
+        if (w == null) return;
+        if (!on || await NativeBridge.isCharging()) {
+          _waiting = null;
+          request(w.$1, w.$2);
+        }
+      });
+      return;
+    }
+    PlaybackLog.add('auto-sync start: ${song.title}');
+    await _run(song, data);
+    PlaybackLog.add('auto-sync end');
+  }
+
+  (Song, LyricsData)? _waiting;
+  StreamSubscription<bool>? _waitSub;
 
   Future<void> _run(Song song, LyricsData data) async {
     _running = true;

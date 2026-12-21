@@ -186,6 +186,14 @@ class NativeBridge {
     }
   }
 
+  static Future<bool> isCharging() async {
+    try {
+      return await _channel.invokeMethod<bool>('isCharging') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<int> syncFolders() async {
     try {
       return await _channel.invokeMethod<int>('syncFolders') ?? 0;

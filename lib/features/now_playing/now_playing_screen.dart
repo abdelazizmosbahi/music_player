@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
+import '../../services/playback_log.dart';
 import '../../shared_widgets/marquee_text.dart';
 import '../../services/app_features.dart';
 import 'dart:io';
@@ -316,10 +318,26 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               ],
             ),
           ),
-          IconButton(
-            onPressed: () => _showMoreOptions(song),
-            icon: const Icon(Icons.more_vert_rounded, size: 24),
-          ),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            // Debug builds: note a playback glitch with what was going on.
+            if (kDebugMode)
+              IconButton(
+                tooltip: 'Mark glitch',
+                onPressed: () async {
+                  final pos = ref.read(audioServiceProvider).handler.playbackState.value.updatePosition;
+                  final f = await PlaybackLog.markGlitch(song.title, pos);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text(f == null ? 'Could not save' : 'Glitch saved in $f')));
+                  }
+                },
+                icon: const Icon(Icons.bug_report_outlined, size: 22),
+              ),
+            IconButton(
+              onPressed: () => _showMoreOptions(song),
+              icon: const Icon(Icons.more_vert_rounded, size: 24),
+            ),
+          ]),
         ],
       ),
     );

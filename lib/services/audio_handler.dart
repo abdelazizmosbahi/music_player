@@ -1,3 +1,4 @@
+import 'playback_log.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -71,6 +72,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   Stream<Duration> get positionStream => _position.stream;
   Stream<Duration?> get durationStream => _duration.stream;
   Stream<bool> get playingStream => _playing.stream;
+  bool get playing => _playing.value;
   Stream<ProcessingState> get processingStateStream => _processing.stream;
   Stream<PlayerState> get playerStateStream => _playerState.stream;
 
@@ -117,6 +119,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       ))
       ..add(p.positionStream.listen((pos) {
         _position.add(pos);
+        _watchJump(p, pos);
         _checkCrossfade(pos);
       }))
       ..add(p.durationStream.listen((d) {
@@ -129,9 +132,28 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       ..add(p.playingStream.listen(_playing.add))
       ..add(p.playerStateStream.listen(_playerState.add))
       ..add(p.processingStateStream.listen((state) {
+        PlaybackLog.add('state ${state.name}');
         _processing.add(state);
         if (state == ProcessingState.completed) _onSongComplete();
       }));
+  }
+
+  Duration _lastPos = Duration.zero;
+  DateTime _lastPosAt = DateTime(0);
+
+  /// Flags the position moving back without a seek (the "jumps back" glitch).
+  void _watchJump(AudioPlayer p, Duration pos) {
+    final now = DateTime.now();
+    if (p.playing && !PlaybackLog.recentUserSeek && now.difference(_lastPosAt) < const Duration(seconds: 2)) {
+      final expected = _lastPos + now.difference(_lastPosAt);
+      final back = expected - pos;
+      if (pos < _lastPos - const Duration(milliseconds: 150)) {
+        PlaybackLog.add('JUMP back ${back.inMilliseconds} ms: ${_lastPos.inMilliseconds} → ${pos.inMilliseconds} '
+            '(buffered ${p.bufferedPosition.inMilliseconds}, crossfading $_crossfading, preloading $_preloading)');
+      }
+    }
+    _lastPos = pos;
+    _lastPosAt = now;
   }
 
   /// Queue indices still to play after the current song, in PLAY order
@@ -226,11 +248,14 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     final next = _peekNext();
     if (next == null) return;
     _preloading = true;
+    PlaybackLog.add('preload next: ${_queue[next].title}');
     final token = _loadToken;
     try {
       await _standby.setVolume(0);
       await _standby.setLoopMode(LoopMode.off);
       await _standby.setFilePath(_queue[next].filePath);
+      // Effects set while it's silent, so the switch doesn't change them.
+      if (_eqOn) await _applyEq(_standby).timeout(const Duration(seconds: 1), onTimeout: () {});
       if (token == _loadToken) {
         _preloadedIndex = next;
         _preloadedId = _queue[next].id;
@@ -282,6 +307,8 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     _preloadedIndex = null;
     _preloadedId = null;
     _lyricLine = null;
+    PlaybackLog.userSeek(); // new song: its position starts over
+    PlaybackLog.add('transition → ${_queue[_currentIndex].title}');
     _bind(incoming);
     mediaItem.add(_songToMediaItem(_queue[_currentIndex]));
     _refreshState();
@@ -447,10 +474,22 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     } catch (_) {}
   }
 
-  /// Bass bands (below ~300 Hz) of a player's equalizer, in dB (0 = normal).
-  Future<void> _setLows(AudioPlayer p, double db) => _applyEq(p, lows: db);
+  /// Players whose bass bands a DJ transition changed (only those get reset:
+  /// re-applying effects to a playing song can make it stutter).
+  final Set<AudioPlayer> _eqDirty = {};
 
-  Future<void> _resetEq(AudioPlayer p) => _applyEq(p);
+  /// Bass bands (below ~300 Hz) of a player's equalizer, in dB (0 = normal).
+  Future<void> _setLows(AudioPlayer p, double db) {
+    if (db != 0) _eqDirty.add(p);
+    PlaybackLog.add('effect: lows $db dB');
+    return _applyEq(p, lows: db);
+  }
+
+  Future<void> _resetEq(AudioPlayer p) async {
+    if (!_eqDirty.remove(p)) return; // untouched: leave the effect alone
+    PlaybackLog.add('effect: reset');
+    await _applyEq(p);
+  }
 
   /// Stops any transition/preload (user skipped / paused / changed queue).
   void _cancelCrossfade() {
@@ -712,7 +751,11 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> seek(Duration position) => _player.seek(position);
+  Future<void> seek(Duration position) {
+    PlaybackLog.userSeek();
+    PlaybackLog.add('user seek → ${position.inMilliseconds}');
+    return _player.seek(position);
+  }
 
   /// User pressed next: always moves on (repeat-one only loops on completion).
   @override
@@ -828,7 +871,11 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       await _player.setFilePath(song.filePath);
       if (token != _loadToken) return; // a newer skip already took over
       _failures = 0;
-      if (_eqOn) unawaited(_applyEq(_player)); // audio session exists now
+      // Effects go on BEFORE the song starts, never while it plays.
+      if (_eqOn) await _applyEq(_player).timeout(const Duration(seconds: 1), onTimeout: () {});
+      if (token != _loadToken) return;
+      PlaybackLog.userSeek();
+      PlaybackLog.add('play ${song.title}');
       // Don't await: play() only completes when playback stops.
       unawaited(_player.play());
     } on PlayerInterruptedException {
