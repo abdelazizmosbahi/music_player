@@ -60,7 +60,11 @@ class Versions {
   static String label(Song s) {
     final dot = s.filePath.lastIndexOf('.');
     final ext = dot < 0 ? '' : s.filePath.substring(dot + 1).toUpperCase();
-    final extra = RegExp(r'[\(\[](.*?)[\)\]]').allMatches(s.title).map((m) => m[1]!).join(' · ');
+    final extra = RegExp(r'[\(\[](.*?)[\)\]]')
+        .allMatches(s.title)
+        .map((m) => m[1]!)
+        .where((t) => !RegExp(r'^(feat|ft|with)\b', caseSensitive: false).hasMatch(t))
+        .join(' · ');
     return [if (s.version.isNotEmpty) s.version, if (extra.isNotEmpty) extra, if (s.album.isNotEmpty) s.album, ext]
         .join(' · ');
   }
@@ -180,11 +184,22 @@ Future<void> showVersionsSheet(BuildContext context, WidgetRef ref, Song song) a
                 leading: const Icon(Icons.swap_horiz_rounded, color: AppColors.accent),
                 title: Text(v.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                 subtitle: Text(Versions.label(v), maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: IconButton(
-                  tooltip: 'Unlink',
-                  icon: const Icon(Icons.link_off_rounded),
-                  onPressed: () => Versions.unlink(v),
-                ),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (AppFeatures.isOn(Feature.versionDiff))
+                    IconButton(
+                      tooltip: 'Spot the difference',
+                      icon: const Icon(Icons.difference_rounded),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        compareVersions(context, song, v);
+                      },
+                    ),
+                  IconButton(
+                    tooltip: 'Unlink',
+                    icon: const Icon(Icons.link_off_rounded),
+                    onPressed: () => Versions.unlink(v),
+                  ),
+                ]),
                 onTap: () {
                   Navigator.pop(ctx);
                   Versions.switchTo(context, ref, v);
@@ -203,6 +218,218 @@ Future<void> showVersionsSheet(BuildContext context, WidgetRef ref, Song song) a
           ]),
         );
       },
+    ),
+  );
+}
+
+/// One difference between two versions' lyrics (item 16). Times are where
+/// it sits in each file (-1 = that file has no timed lyrics there).
+class LyricDiff {
+  final String kind; // 'added' (only in B), 'removed' (only in A), 'changed'
+  final String a, b;
+  final int aMs, bMs;
+  const LyricDiff(this.kind, this.a, this.b, this.aMs, this.bMs);
+}
+
+class VersionCompare {
+  final Song a, b;
+  final List<LyricDiff> diffs;
+  const VersionCompare(this.a, this.b, this.diffs);
+
+  /// The comparison you're looking at; marks show while A or B plays.
+  static final active = ValueNotifier<VersionCompare?>(null);
+
+  bool involves(Song s) => s.filePath == a.filePath || s.filePath == b.filePath;
+  bool isB(Song s) => s.filePath == b.filePath;
+
+  static Future<VersionCompare?> run(Song a, Song b) async {
+    final la = await LyricsService.savedOnly(a);
+    final lb = await LyricsService.savedOnly(b);
+    if (la == null || lb == null) return null;
+    List<(int, String, String)> lines(LyricsData d) => [
+          for (final l in d.lines)
+            if (Versions._norm(l.text).isNotEmpty)
+              (d.synced ? l.timestamp.inMilliseconds : -1, Versions._norm(l.text), l.text.trim()),
+        ];
+    final x = lines(la), y = lines(lb);
+    // LCS table on normalized lines.
+    final n = x.length, m = y.length;
+    final t = List.generate(n + 1, (_) => List<int>.filled(m + 1, 0));
+    for (var i = n - 1; i >= 0; i--) {
+      for (var j = m - 1; j >= 0; j--) {
+        t[i][j] = x[i].$2 == y[j].$2 ? t[i + 1][j + 1] + 1 : (t[i + 1][j] >= t[i][j + 1] ? t[i + 1][j] : t[i][j + 1]);
+      }
+    }
+    final out = <LyricDiff>[];
+    var i = 0, j = 0;
+    final onlyA = <(int, String, String)>[], onlyB = <(int, String, String)>[];
+    void flush() {
+      final aAt = i < n ? x[i].$1 : (n > 0 ? x[n - 1].$1 : -1);
+      final bAt = j < m ? y[j].$1 : (m > 0 ? y[m - 1].$1 : -1);
+      // One mark per differing part, not per line.
+      String join(List<(int, String, String)> ls) => ls.map((l) => l.$3).join('\n');
+      if (onlyA.isNotEmpty && onlyB.isNotEmpty) {
+        out.add(LyricDiff('changed', join(onlyA), join(onlyB), onlyA.first.$1, onlyB.first.$1));
+      } else if (onlyA.isNotEmpty) {
+        out.add(LyricDiff('removed', join(onlyA), '', onlyA.first.$1, bAt));
+      } else if (onlyB.isNotEmpty) {
+        out.add(LyricDiff('added', '', join(onlyB), aAt, onlyB.first.$1));
+      }
+      onlyA.clear();
+      onlyB.clear();
+    }
+
+    while (i < n || j < m) {
+      if (i < n && j < m && x[i].$2 == y[j].$2) {
+        flush();
+        i++;
+        j++;
+      } else if (j >= m || (i < n && t[i + 1][j] >= t[i][j + 1])) {
+        onlyA.add(x[i++]);
+      } else {
+        onlyB.add(y[j++]);
+      }
+    }
+    flush();
+    return VersionCompare(a, b, out);
+  }
+}
+
+Color diffColor(String kind) => switch (kind) {
+      'added' => const Color(0xFF4FC3F7),
+      'removed' => const Color(0xFFFF8A65),
+      _ => const Color(0xFFFFD54F),
+    };
+
+String diffLabel(String kind, {required bool fromB}) => switch (kind) {
+      'changed' => 'Changed part',
+      'added' => fromB ? 'Only in this version' : 'Only in the other version',
+      _ => fromB ? 'Only in the other version' : 'Only in this version',
+    };
+
+/// Compare the playing song with a linked version and show the marks.
+Future<void> compareVersions(BuildContext context, Song a, Song b) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final c = await VersionCompare.run(a, b);
+  if (c == null) {
+    messenger.showSnackBar(const SnackBar(content: Text('Both versions need saved lyrics to compare')));
+    return;
+  }
+  VersionCompare.active.value = c;
+  messenger.showSnackBar(SnackBar(
+    content: Text(c.diffs.isEmpty
+        ? 'Same lyrics in both versions'
+        : '${c.diffs.length} part${c.diffs.length == 1 ? '' : 's'} differ: marked above the seek bar, tap one to A/B'),
+  ));
+}
+
+/// Thin strip of tappable marks above the seek bar.
+class DiffMarks extends ConsumerWidget {
+  final Song? song;
+  final Duration duration;
+  const DiffMarks({super.key, required this.song, required this.duration});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ValueListenableBuilder<VersionCompare?>(
+      valueListenable: VersionCompare.active,
+      builder: (_, c, __) {
+        final s = song;
+        if (c == null || s == null || !c.involves(s) || duration.inMilliseconds <= 0) return const SizedBox.shrink();
+        final fromB = c.isB(s);
+        return SizedBox(
+          height: 22,
+          child: LayoutBuilder(builder: (_, box) {
+            final w = box.maxWidth - 24; // slider's inner track
+            return Stack(children: [
+              for (final d in c.diffs)
+                if ((fromB ? d.bMs : d.aMs) >= 0)
+                  Positioned(
+                    left: 12 + w * ((fromB ? d.bMs : d.aMs) / duration.inMilliseconds).clamp(0.0, 1.0) - 9,
+                    top: 0,
+                    child: GestureDetector(
+                      onTap: () => _abSheet(context, ref, c, d, fromB),
+                      child: Container(
+                        width: 18,
+                        height: 22,
+                        alignment: Alignment.center,
+                        child: Container(
+                          width: 5,
+                          height: 14,
+                          decoration: BoxDecoration(color: diffColor(d.kind), borderRadius: BorderRadius.circular(3)),
+                        ),
+                      ),
+                    ),
+                  ),
+              Positioned(
+                right: 0,
+                top: 0,
+                child: GestureDetector(
+                  onTap: () => VersionCompare.active.value = null,
+                  child: const Icon(Icons.close_rounded, size: 16, color: Colors.white38),
+                ),
+              ),
+            ]);
+          }),
+        );
+      },
+    );
+  }
+}
+
+void _abSheet(BuildContext context, WidgetRef ref, VersionCompare c, LyricDiff d, bool fromB) {
+  final other = fromB ? c.a : c.b;
+  final hereMs = fromB ? d.bMs : d.aMs, otherMs = fromB ? d.aMs : d.bMs;
+  final hereText = fromB ? d.b : d.a, otherText = fromB ? d.a : d.b;
+  Duration back(int ms) => Duration(milliseconds: ms - 1500 < 0 ? 0 : ms - 1500);
+  showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: AppColors.surface,
+    builder: (ctx) => Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(width: 10, height: 10, decoration: BoxDecoration(color: diffColor(d.kind), shape: BoxShape.circle)),
+          const SizedBox(width: 8),
+          Text(diffLabel(d.kind, fromB: fromB), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        ]),
+        const SizedBox(height: 14),
+        Text('This version', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12)),
+        Text(hereText.isEmpty ? '(nothing here)' : hereText,
+            maxLines: 6, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16)),
+        const SizedBox(height: 10),
+        Text(Versions.label(other), style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12)),
+        Text(otherText.isEmpty ? '(nothing here)' : otherText,
+            maxLines: 6, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16)),
+        const SizedBox(height: 18),
+        Row(children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('A · here'),
+              onPressed: hereMs < 0
+                  ? null
+                  : () {
+                      Navigator.pop(ctx);
+                      ref.read(audioServiceProvider).seek(back(hereMs));
+                    },
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: FilledButton.icon(
+              icon: const Icon(Icons.swap_horiz_rounded),
+              label: const Text('B · other'),
+              onPressed: otherMs < 0
+                  ? null
+                  : () {
+                      Navigator.pop(ctx);
+                      ref.read(audioServiceProvider).handler.swapCurrent(other, back(otherMs));
+                    },
+            ),
+          ),
+        ]),
+      ]),
     ),
   );
 }

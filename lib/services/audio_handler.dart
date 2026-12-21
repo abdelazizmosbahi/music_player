@@ -776,13 +776,16 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Swaps the current song for another file (another version of it) and
   /// carries on at [at] with a short fade; the rest of the queue stays.
+  /// When the last version swap happened (the player skips its new-song prompts).
+  DateTime? lastSwap;
+
   Future<void> swapCurrent(Song other, Duration at) async {
     if (_currentIndex < 0 || _currentIndex >= _queue.length) return;
+    lastSwap = DateTime.now();
     await fadeLevel(1, 0, const Duration(milliseconds: 220));
     _queue[_currentIndex] = other;
     _publishQueue();
-    await _playCurrent();
-    await _player.seek(at);
+    await _playCurrent(startAt: at);
     await fadeLevel(0, 1, const Duration(milliseconds: 400));
   }
 
@@ -990,7 +993,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
   // ─── Private helpers ────────────────────────────────────────
 
-  Future<void> _playCurrent({bool keepCrossfade = false}) async {
+  Future<void> _playCurrent({bool keepCrossfade = false, Duration? startAt}) async {
     if (_currentIndex < 0 || _currentIndex >= _queue.length) return;
     if (!keepCrossfade) _cancelCrossfade();
 
@@ -1002,7 +1005,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     _refreshState();
 
     try {
-      await _player.setFilePath(song.filePath);
+      await _player.setFilePath(song.filePath, initialPosition: startAt);
       if (token != _loadToken) return; // a newer skip already took over
       await _prepareLevel(_player, song);
       await _setLevel(_player, 1);

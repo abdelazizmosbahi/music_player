@@ -257,6 +257,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   /// Raw downloads (no artist/album, video-style title): offer to fix them.
   void _offerFix(Song? song) {
     if (song == null || !mounted) return;
+    // Switching to another version of the same song: not a new download.
+    final swap = ref.read(audioServiceProvider).handler.lastSwap;
+    if (swap != null && DateTime.now().difference(swap).inSeconds < 4) return;
     Future.delayed(const Duration(milliseconds: 900), () {
       final now = ref.read(currentSongProvider).valueOrNull;
       // Only if it's still the song on screen and nothing else is open on top.
@@ -440,6 +443,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         onSeek: (d) => audioService.seek(d),
         fallback: Column(
         children: [
+          DiffMarks(song: ref.watch(currentSongProvider).valueOrNull, duration: duration),
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               activeTrackColor: AppColors.textPrimary,
