@@ -14,6 +14,8 @@ enum Feature {
   upNextCard('"Up next" card', 'Shows the next song near the end of the current one', Icons.skip_next_rounded, 'Player'),
   swipePlayer('Swipe the cover for next / previous', 'Swipe left for the next song, right for the previous one',
       Icons.swipe_rounded, 'Player'),
+  pairTransitions('Your own transitions', 'For a pair of songs: where the first leaves, where the second comes in, and the style',
+      Icons.merge_type_rounded, 'Player'),
   releaseDays('Release-day anniversaries', '"Released 10 years ago today" on Home; full release dates from Bieberpedia or typed in',
       Icons.cake_rounded, 'Home'),
   vault('Vault', 'A shelf for unreleased songs with version, source note and date; can hide them and lock with a PIN',
@@ -91,7 +93,7 @@ const _hiddenInSimple = {
   Feature.playerShare, Feature.playerEq, Feature.fixInfoMenu, Feature.restoreInfo,
   Feature.moveSong, Feature.ringtoneMaker, Feature.downloads, Feature.tabFolders,
   Feature.tabGenres, Feature.artistPhotos, Feature.artistFilters, Feature.folderTapSelects,
-  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays,
+  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions,
 };
 
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {

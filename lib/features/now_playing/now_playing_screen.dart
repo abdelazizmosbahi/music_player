@@ -1,3 +1,4 @@
+import '../transitions/pair_transitions.dart';
 import '../anniversary/release_days.dart';
 import '../vault/vault.dart';
 import '../car/car_mode.dart';
@@ -713,6 +714,16 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 onTap: () {
                   Navigator.pop(context);
                   showConvertSheet(this.context, [song]);
+                },
+              ),
+              if (AppFeatures.isOn(Feature.pairTransitions))
+              ListTile(
+                leading: const Icon(Icons.merge_type_rounded),
+                title: const Text('Transition into next song'),
+                subtitle: const Text('Set where this leaves and the next comes in'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showPairTransitionSheet(this.context, ref);
                 },
               ),
               if (AppFeatures.isOn(Feature.releaseDays))

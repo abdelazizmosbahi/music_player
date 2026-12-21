@@ -287,27 +287,55 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
   bool get _transitionsOn => transitionStyle != TransitionStyle.crossfade || crossfadeSeconds > 0;
 
+  /// Your own transition for a pair of songs (item 26): where the first
+  /// leaves, where the second enters, the style and its length. Set by
+  /// features/transitions; null = the normal transition.
+  static PairTransition? Function(Song from, Song to)? pairRule;
+  PairTransition? _pair;
+  String? _pairKey;
+
+  PairTransition? _pairNow() {
+    final n = _peekNext();
+    if (pairRule == null || n == null || _currentIndex < 0 || _currentIndex >= _queue.length) return null;
+    final key = '${_queue[_currentIndex].id}>${_queue[n].id}';
+    if (key != _pairKey) {
+      _pairKey = key;
+      _pair = pairRule!(_queue[_currentIndex], _queue[n]);
+    }
+    return _pair;
+  }
+
+  /// The rule changed (saved / removed): look it up again.
+  void refreshPairRule() => _pairKey = null;
+
   void _checkCrossfade(Duration pos) {
-    if (!_transitionsOn || _crossfading || !_player.playing) return;
+    if (_crossfading || !_player.playing) return;
     if (_repeatMode == TrackRepeatMode.one) return;
     final dur = _player.duration;
-    if (dur == null || dur.inSeconds < 30) return;
-    final remaining = dur - pos;
+    if (dur == null) return;
+    final pair = _pairNow();
+    if (pair == null && (!_transitionsOn || dur.inSeconds < 30)) return;
+    final end = pair == null || pair.out <= Duration.zero || pair.out > dur ? dur : pair.out;
+    final remaining = end - pos;
 
     // ~10s ahead: quietly load the next song and pick this transition's style.
     if (remaining <= const Duration(seconds: 22) && _preloadedIndex == null && !_preloading) {
-      _activeStyle = _resolveStyle();
-      if (_activeStyle == TransitionStyle.crossfade && crossfadeSeconds <= 0) return;
-      _preloadNext();
+      _activeStyle = pair?.style ?? _resolveStyle();
+      if (pair == null && _activeStyle == TransitionStyle.crossfade && crossfadeSeconds <= 0) return;
+      _preloadNext(startAt: pair?.inAt);
     }
 
-    final len = Duration(milliseconds: (_transitionSeconds(_activeStyle) * 1000).round());
-    if (remaining <= len && remaining > const Duration(milliseconds: 400) && _preloadedIndex != null) {
-      _startTransition(remaining);
+    final len = pair != null
+        ? Duration(milliseconds: (pair.seconds * 1000).round().clamp(300, 15000))
+        : Duration(milliseconds: (_transitionSeconds(_activeStyle) * 1000).round());
+    // A pair rule may leave mid-song: it still fires if you're just past it.
+    final floor = pair != null ? const Duration(milliseconds: -1500) : const Duration(milliseconds: 400);
+    if (remaining <= len && remaining > floor && _preloadedIndex != null) {
+      _startTransition(pair != null ? len : remaining);
     }
   }
 
-  Future<void> _preloadNext() async {
+  Future<void> _preloadNext({Duration? startAt}) async {
     final next = _peekNext();
     if (next == null) return;
     _preloading = true;
@@ -317,6 +345,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       await _setLevel(_standby, 0);
       await _standby.setLoopMode(LoopMode.off);
       await _standby.setFilePath(_queue[next].filePath);
+      if (startAt != null && startAt > Duration.zero) await _standby.seek(startAt);
       await _prepareLevel(_standby, _queue[next]);
       await _setLevel(_standby, 0);
       // Effects set while it's silent, so the switch doesn't change them.
@@ -1085,6 +1114,15 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
 /// Represents the repeat mode.
 enum TrackRepeatMode { off, all, one }
+
+/// A saved transition between two particular songs.
+class PairTransition {
+  final Duration out; // where the first song leaves
+  final Duration inAt; // where the second song comes in
+  final TransitionStyle style;
+  final double seconds; // how long the blend takes
+  const PairTransition({required this.out, required this.inAt, required this.style, required this.seconds});
+}
 
 /// Song-to-song transition styles.
 enum TransitionStyle {
