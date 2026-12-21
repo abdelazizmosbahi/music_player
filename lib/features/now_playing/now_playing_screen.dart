@@ -1,3 +1,4 @@
+import '../vault/vault.dart';
 import '../car/car_mode.dart';
 import '../night/night_mode.dart';
 import '../moments/moments.dart';
@@ -711,6 +712,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 onTap: () {
                   Navigator.pop(context);
                   showConvertSheet(this.context, [song]);
+                },
+              ),
+              if (AppFeatures.isOn(Feature.vault))
+              ListTile(
+                leading: const Icon(Icons.lock_outline_rounded),
+                title: Text(Vault.contains(song) ? 'In your Vault' : 'Add to Vault'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showVaultSheet(this.context, song);
                 },
               ),
               if (AppFeatures.isOn(Feature.carMode))

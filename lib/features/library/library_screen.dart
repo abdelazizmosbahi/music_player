@@ -1,3 +1,4 @@
+import '../vault/vault.dart';
 import 'trash_screen.dart';
 import 'package:flutter/material.dart';
 import '../../services/app_features.dart';
@@ -183,6 +184,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                       icon: const Icon(Icons.sort_rounded, size: 22),
                       tooltip: 'Sort',
                     ),
+                    if (ref.watch(featureProvider(Feature.vault)))
+                      IconButton(
+                        onPressed: () => openVault(context),
+                        icon: const Icon(Icons.lock_outline_rounded, size: 22),
+                        tooltip: 'Vault',
+                      ),
                     if (ref.watch(featureProvider(Feature.trash)))
                       IconButton(
                         onPressed: () => Navigator.of(context)

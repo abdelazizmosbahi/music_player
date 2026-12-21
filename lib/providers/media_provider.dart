@@ -1,3 +1,4 @@
+import '../features/vault/vault.dart';
 import '../services/backup_service.dart';
 import '../services/native_bridge.dart';
 import 'dart:async';
@@ -92,7 +93,11 @@ final repeatModeProvider = StreamProvider<TrackRepeatMode>((ref) {
 
 final allSongsProvider = FutureProvider<List<Song>>((ref) async {
   final repo = ref.watch(mediaRepositoryProvider);
-  final songs = await repo.getAllSongs();
+  void vaultChanged() => ref.invalidateSelf();
+  Vault.store.changes.addListener(vaultChanged);
+  ref.onDispose(() => Vault.store.changes.removeListener(vaultChanged));
+  // Vault songs can be kept out of the main library (and so out of shuffle).
+  final songs = await Vault.filter(await repo.getAllSongs());
   CustomCovers.setAll(songs); // covers set in the app show everywhere
   SameTitle.update(songs);
   return songs;

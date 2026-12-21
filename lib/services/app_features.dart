@@ -14,6 +14,8 @@ enum Feature {
   upNextCard('"Up next" card', 'Shows the next song near the end of the current one', Icons.skip_next_rounded, 'Player'),
   swipePlayer('Swipe the cover for next / previous', 'Swipe left for the next song, right for the previous one',
       Icons.swipe_rounded, 'Player'),
+  vault('Vault', 'A shelf for unreleased songs with version, source note and date; can hide them and lock with a PIN',
+      Icons.lock_rounded, 'Library'),
   oneSecond('One-second challenge', 'Guess the song (and version) from a 1, 2 or 5 second clip; button on Home',
       Icons.quiz_rounded, 'Home'),
   carMode('Car mode', 'Huge buttons, swipe anywhere to skip, screen on; can open when the car\'s Bluetooth connects',
@@ -87,7 +89,7 @@ const _hiddenInSimple = {
   Feature.playerShare, Feature.playerEq, Feature.fixInfoMenu, Feature.restoreInfo,
   Feature.moveSong, Feature.ringtoneMaker, Feature.downloads, Feature.tabFolders,
   Feature.tabGenres, Feature.artistPhotos, Feature.artistFilters, Feature.folderTapSelects,
-  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond,
+  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault,
 };
 
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {
