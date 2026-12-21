@@ -47,6 +47,10 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
+  /// Audio sessions of the players (night-mode limiter hooks in here).
+  final Set<int> audioSessions = {};
+  void Function(int session)? onAudioSession;
+
   /// Seeks you make (not the app's own): (song, from, to). Used by "Your moments".
   void Function(Song? song, Duration from, Duration to)? onUserSeek;
 
@@ -77,6 +81,8 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     // player so their effects apply to LocalWave too.
     p.androidAudioSessionIdStream.where((id) => id != null).distinct().listen((id) {
       _nativeCh.invokeMethod('announceAudioSession', {'session': id}).catchError((_) => null);
+      audioSessions.add(id!);
+      onAudioSession?.call(id);
     });
     return p;
   }

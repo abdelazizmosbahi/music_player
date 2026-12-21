@@ -14,6 +14,8 @@ enum Feature {
   upNextCard('"Up next" card', 'Shows the next song near the end of the current one', Icons.skip_next_rounded, 'Player'),
   swipePlayer('Swipe the cover for next / previous', 'Swipe left for the next song, right for the previous one',
       Icons.swipe_rounded, 'Player'),
+  nightMode('Night mode', 'Softer peaks, dim screen, black player, slow fade-out with the sleep timer; off at 7:00',
+      Icons.bedtime_rounded, 'Player'),
   moments('Your moments', 'The parts you go back to glow on the seek bar; long-press it to mark one. "Play my moments" in the song menu',
       Icons.auto_awesome_rounded, 'Player'),
   playerShare('Share button', 'Share the song file from the player', Icons.share_rounded, 'Player'),
@@ -81,7 +83,7 @@ const _hiddenInSimple = {
   Feature.playerShare, Feature.playerEq, Feature.fixInfoMenu, Feature.restoreInfo,
   Feature.moveSong, Feature.ringtoneMaker, Feature.downloads, Feature.tabFolders,
   Feature.tabGenres, Feature.artistPhotos, Feature.artistFilters, Feature.folderTapSelects,
-  Feature.healthCheck, Feature.memoryCapsules, Feature.moments,
+  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode,
 };
 
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {

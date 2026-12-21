@@ -1,3 +1,4 @@
+import '../night/night_mode.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -158,8 +159,9 @@ class _SleepTimerScreenState extends ConsumerState<SleepTimerScreen> {
                 } else {
                   timerService.start(
                     _selectedMinutes!,
-                    onComplete: () {
-                      ref.read(audioServiceProvider).pause();
+                    onComplete: () async {
+                      await ref.read(audioServiceProvider).pause();
+                      await NightMode.afterSleep(); // night mode faded it out
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('Sleep timer ended — playback paused')),

@@ -1,3 +1,4 @@
+import 'features/night/night_mode.dart';
 import 'features/moments/moments.dart';
 import 'features/capsules/memory_capsules.dart';
 import 'services/song_store.dart';
@@ -130,6 +131,8 @@ Future<void> _initAudioService() async {
     Capsules.start();
     // Your moments: the parts you seek back to.
     Moments.start(audioHandler);
+    // Night mode (turned on last night? off again at 7:00).
+    unawaited(NightMode.start(audioHandler));
     // Full-screen player over the lock screen.
     LockScreenPlayerController.init(audioHandler);
     // Floating vinyl bubble over other apps.

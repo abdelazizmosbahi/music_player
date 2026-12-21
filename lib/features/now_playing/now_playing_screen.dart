@@ -1,3 +1,4 @@
+import '../night/night_mode.dart';
 import '../moments/moments.dart';
 import '../capsules/memory_capsules.dart';
 import 'tracklist_bar.dart';
@@ -293,8 +294,11 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
 
     return Scaffold(
       backgroundColor: Colors.black,
-      body: PlayerBackground(
-        song: currentSong,
+      // Night mode: pure black instead of the cover colors.
+      body: ValueListenableBuilder<bool>(
+        valueListenable: NightMode.on,
+        builder: (_, night, child) =>
+            night ? ColoredBox(color: Colors.black, child: child) : PlayerBackground(song: currentSong, child: child!),
         child: SafeArea(
           child: Column(
             children: [
@@ -708,6 +712,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   showConvertSheet(this.context, [song]);
                 },
               ),
+              if (AppFeatures.isOn(Feature.nightMode)) const NightModeTile(),
               if (AppFeatures.isOn(Feature.moments))
               ListTile(
                 leading: const Icon(Icons.auto_awesome_rounded),

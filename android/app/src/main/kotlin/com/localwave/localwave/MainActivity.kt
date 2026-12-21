@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.MediaScannerConnection
+import android.media.audiofx.DynamicsProcessing
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -108,6 +109,8 @@ object LockScreenWatcher {
  * AudioService.init() fails and no media notification is ever shown.
  */
 class MainActivity : AudioServiceActivity() {
+    private val nightFx = HashMap<Int, DynamicsProcessing>()
+
 
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -430,6 +433,40 @@ class MainActivity : AudioServiceActivity() {
 
                     "setShowWhenLocked" -> {
                         applyShowWhenLocked(call.argument<Boolean>("enabled") ?: false)
+                        result.success(null)
+                    }
+
+                    // Night mode: soften loud peaks on one player's audio session.
+                    "nightLimiter" -> {
+                        val session = call.argument<Int>("session") ?: 0
+                        val on = call.argument<Boolean>("on") ?: false
+                        try {
+                            nightFx.remove(session)?.release()
+                            if (on && session != 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                val cfg = DynamicsProcessing.Config.Builder(
+                                    DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
+                                    false, 0, false, 0, false, 0, true
+                                ).build()
+                                // Peaks above -20 dB are squeezed 6:1, then the whole
+                                // song is lifted a little so quiet parts stay audible.
+                                val lim = DynamicsProcessing.Limiter(true, true, 0, 2f, 120f, 6f, -20f, 5f)
+                                cfg.setLimiterAllChannelsTo(lim)
+                                val dp = DynamicsProcessing(0, session, cfg)
+                                dp.enabled = true
+                                nightFx[session] = dp
+                            }
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    // Night mode: dim this app's window (-1 = back to the phone's setting).
+                    "setBrightness" -> {
+                        val v = (call.argument<Double>("value") ?: -1.0).toFloat()
+                        val lp = window.attributes
+                        lp.screenBrightness = if (v < 0) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else v
+                        window.attributes = lp
                         result.success(null)
                     }
 
