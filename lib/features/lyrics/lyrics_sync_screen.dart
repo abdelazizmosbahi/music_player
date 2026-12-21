@@ -1,3 +1,5 @@
+import '../../data/models/song_parts.dart';
+import 'part_blocks.dart';
 import '../moments/moments.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +28,8 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
 
   late List<String> _texts;
   late List<Duration?> _stamps;
+  /// Part header starting at each line (item 12), '' = none.
+  late List<String> _heads;
   int _cursor = 0;
   final _scroll = ScrollController();
   final List<GlobalKey> _keys = [];
@@ -39,6 +43,10 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
         ? widget.initial.lines.map<Duration?>((l) => l.timestamp).toList()
         : List<Duration?>.filled(_texts.length, null, growable: true);
     _keys.addAll(List.generate(_texts.length, (_) => GlobalKey()));
+    _heads = List.filled(_texts.length, '', growable: true);
+    for (final p in widget.initial.parts) {
+      if (p.index >= 0 && p.index < _heads.length) _heads[p.index] = p.label;
+    }
     final firstEmpty = _stamps.indexWhere((s) => s == null);
     _cursor = firstEmpty < 0 ? 0 : firstEmpty;
     Moments.paused++; // seeks while syncing aren't "moments"
@@ -103,10 +111,14 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
         _editLine(i + 1, insert: true);
       case 'clear':
         setState(() => _stamps[i] = null);
+      case 'part':
+        _setPart(i);
       case 'delete':
         setState(() {
           _texts.removeAt(i);
           _stamps.removeAt(i);
+          final h = _heads.removeAt(i);
+          if (h.isNotEmpty && i < _heads.length && _heads[i].isEmpty) _heads[i] = h;
           _keys.removeAt(i);
           if (_cursor > i) _cursor--;
           _cursor = _cursor.clamp(0, _texts.length);
@@ -161,12 +173,23 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
       if (insert) {
         _texts.insert(i, result);
         _stamps.insert(i, null);
+        _heads.insert(i, '');
         _keys.insert(i, GlobalKey());
         if (_cursor >= i && _cursor < _texts.length - 1 && _stamps[_cursor] != null) _cursor++;
       } else {
         _texts[i] = result;
       }
     });
+  }
+
+  /// Marks a song part starting at line [i] (Part button: the line being
+  /// timed now).
+  Future<void> _setPart(int i) async {
+    if (i < 0 || i >= _texts.length) return;
+    final cur = _heads[i].isEmpty ? null : PartMark(i, _heads[i]);
+    final label = await pickPartLabel(context, widget.song, current: cur);
+    if (label == null || !mounted) return;
+    setState(() => _heads[i] = label);
   }
 
   void _nudge(int ms) {
@@ -181,11 +204,23 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
   Future<void> _save() async {
     if (_stamps.any((s) => s == null)) return;
     setState(() => _saving = true);
-    final lines = [
-      for (var i = 0; i < _texts.length; i++)
-        LyricLine(timestamp: _stamps[i]!, text: _texts[i]),
-    ]..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-    final data = LyricsData(lines: lines, synced: true, source: LyricsSource.appStorage);
+    final order = [for (var i = 0; i < _texts.length; i++) i]..sort((a, b) => _stamps[a]!.compareTo(_stamps[b]!));
+    final lines = [for (final i in order) LyricLine(timestamp: _stamps[i]!, text: _texts[i])];
+    final parts = [
+      for (var j = 0; j < order.length; j++)
+        if (_heads[order[j]].isNotEmpty) PartMark(j, _heads[order[j]]),
+    ];
+    final before = [for (final p in widget.initial.parts) '${p.index}${p.label}'].join('|');
+    final manual = before != [for (final p in parts) '${p.index}${p.label}'].join('|');
+    var data = LyricsData(
+      lines: lines,
+      synced: true,
+      source: LyricsSource.appStorage,
+      parts: parts,
+      meta: widget.initial.meta,
+    );
+    // Hand-set parts are never replaced by a later web fetch.
+    if (manual) data = data.withMeta('parts', 'manual');
     final res = await saveLyricsWithFeedback(context, widget.song, data);
     if (!mounted) return;
     setState(() => _saving = false);
@@ -300,7 +335,16 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
                                         ? AppColors.textSecondary
                                         : AppColors.textTertiary,
                               ),
-                              child: LyricText(_texts[i]),
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                if (_heads[i].isNotEmpty)
+                                  Text(_heads[i].toUpperCase(),
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          letterSpacing: 1.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: partColor(PartMark(i, _heads[i]).kind))),
+                                LyricText(_texts[i]),
+                              ]),
                             ),
                           ),
                           SizedBox(
@@ -323,6 +367,7 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
                                 const PopupMenuItem(value: 'above', child: Text('Insert line above')),
                                 const PopupMenuItem(value: 'below', child: Text('Insert line below')),
                                 const PopupMenuItem(value: 'clear', child: Text('Clear timing')),
+                                const PopupMenuItem(value: 'part', child: Text('Song part starts here…')),
                                 const PopupMenuItem(
                                   value: 'delete',
                                   child: Text('Delete line', style: TextStyle(color: AppColors.error)),
@@ -380,6 +425,11 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
                         icon: const Icon(Icons.undo_rounded),
                       ),
                       IconButton(
+                        tooltip: 'Song part starts at this line',
+                        onPressed: _cursor < _texts.length ? () => _setPart(_cursor) : null,
+                        icon: const Icon(Icons.queue_music_rounded),
+                      ),
+                      IconButton(
                         tooltip: 'Back 5s',
                         onPressed: () => audio.seekRelative(const Duration(seconds: -5)),
                         icon: const Icon(Icons.replay_5_rounded),
@@ -400,9 +450,13 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
                               foregroundColor: Colors.black,
                               shape: const StadiumBorder(),
                             ),
-                            child: Text(
-                              _cursor < _texts.length ? 'TAP — line ${_cursor + 1}' : 'All lines synced',
-                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                _cursor < _texts.length ? 'TAP — line ${_cursor + 1}' : 'All lines synced',
+                                maxLines: 1,
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                              ),
                             ),
                           ),
                         ),

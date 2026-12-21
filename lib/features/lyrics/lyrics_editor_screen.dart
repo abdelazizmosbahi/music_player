@@ -1,3 +1,7 @@
+import '../../services/app_features.dart';
+import '../../shared_widgets/artist_avatar.dart';
+import '../../data/models/artist_credits.dart';
+import 'part_blocks.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
@@ -62,9 +66,57 @@ class _LyricsEditorScreenState extends ConsumerState<LyricsEditorScreen> {
     );
   }
 
+  /// Puts a "[Chorus: X]" header above the line under the cursor.
+  Future<void> _insertPart() async {
+    final value = _text.value;
+    final caret = value.selection.baseOffset.clamp(0, value.text.length);
+    final lineStart = value.text.lastIndexOf('\n', caret == 0 ? 0 : caret - 1) + 1;
+    final label = await pickPartLabel(context, widget.song);
+    if (label == null || label.isEmpty || !mounted) return;
+    final stamp = RegExp(r'^\s*(\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])').firstMatch(value.text.substring(lineStart))?.group(1) ?? '';
+    final ins = '$stamp[$label]\n';
+    _text.value = TextEditingValue(
+      text: value.text.replaceRange(lineStart, lineStart, ins),
+      selection: TextSelection.collapsed(offset: caret + ins.length),
+    );
+  }
+
+  /// Wraps the selected words as background vocals "(Name: words)".
+  Future<void> _markBackground() async {
+    final value = _text.value;
+    final sel = value.selection;
+    if (!sel.isValid || sel.isCollapsed) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Select the background words first')));
+      return;
+    }
+    final credits = ArtistCredits.of(widget.song);
+    final names = [credits.main, ...credits.featured];
+    final who = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.card,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const ListTile(title: Text('Background vocals by')),
+          for (final n in names) ListTile(leading: ArtistAvatar(name: n, size: 32), title: Text(n), onTap: () => Navigator.pop(ctx, n)),
+          ListTile(leading: const Icon(Icons.blur_on_rounded), title: const Text('Not sure'), onTap: () => Navigator.pop(ctx, '')),
+        ]),
+      ),
+    );
+    if (who == null || !mounted) return;
+    final words = sel.textInside(value.text).replaceAll(RegExp(r'^\(|\)$'), '');
+    final wrapped = who.isEmpty ? '($words)' : '($who: $words)';
+    _text.value = TextEditingValue(
+      text: value.text.replaceRange(sel.start, sel.end, wrapped),
+      selection: TextSelection.collapsed(offset: sel.start + wrapped.length),
+    );
+  }
+
   Future<void> _save() async {
     setState(() => _saving = true);
-    final res = await saveLyricsWithFeedback(context, widget.song, _parsed);
+    var data = _parsed.copyWith(meta: {...widget.initial.meta, ..._parsed.meta});
+    final key = (LyricsData d) => [for (final p in d.parts) p.label].join('|');
+    if (key(data) != key(widget.initial)) data = data.withMeta('parts', 'manual');
+    final res = await saveLyricsWithFeedback(context, widget.song, data);
     if (!mounted) return;
     setState(() => _saving = false);
     if (res != null) Navigator.of(context).pop();
@@ -123,6 +175,27 @@ class _LyricsEditorScreenState extends ConsumerState<LyricsEditorScreen> {
                 ),
               ),
             ),
+            if (AppFeatures.isOn(Feature.songParts))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                child: Row(children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _insertPart,
+                      icon: const Icon(Icons.queue_music_rounded, size: 18),
+                      label: const Text('Mark part'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _markBackground,
+                      icon: const Icon(Icons.blur_on_rounded, size: 18),
+                      label: const Text('Background'),
+                    ),
+                  ),
+                ]),
+              ),
             Padding(
               padding: const EdgeInsets.all(12),
               child: Row(

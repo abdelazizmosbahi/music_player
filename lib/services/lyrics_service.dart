@@ -222,6 +222,7 @@ class LyricsService {
     LyricsData data, {
     bool requestPermission = true,
   }) async {
+    data = await _keepManualParts(song, data);
     final text = data.toText().trim();
     String? error;
     onSaved?.call(song, data);
@@ -257,6 +258,24 @@ class LyricsService {
         : data.copyWith(source: LyricsSource.appStorage);
     _changes.add(song.id);
     return LyricsSaveResult(SaveTarget.appStorage, error);
+  }
+
+  /// New lyrics without the "manual parts" flag (a fetch, auto-sync) keep
+  /// the parts you set by hand: they're copied over by line text.
+  Future<LyricsData> _keepManualParts(Song song, LyricsData data) async {
+    // 'manual' = set by hand now, 'web' = you chose the web parts.
+    if (data.meta['parts'] != null || data.isEmpty) return data;
+    final old = await savedOnly(song);
+    if (old == null || old.meta['parts'] != 'manual' || old.parts.isEmpty) return data;
+    final buf = StringBuffer();
+    final at = {for (final p in old.parts) p.index: p.label};
+    for (var i = 0; i < old.lines.length; i++) {
+      if (at[i] != null) buf.writeln('[${at[i]}]');
+      buf.writeln(old.lines[i].text);
+    }
+    final parts = SongParts.transfer([for (final l in data.lines) l.text], buf.toString());
+    if (parts == null) return data;
+    return data.copyWith(parts: parts).withMeta('parts', 'manual');
   }
 
   /// Removes lyrics from the song file and app storage.

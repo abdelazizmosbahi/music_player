@@ -1,3 +1,4 @@
+import 'package:localwave/data/models/lyric_line.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localwave/data/models/lyrics_data.dart';
 import 'package:localwave/data/models/song_parts.dart';
@@ -32,6 +33,19 @@ void main() {
     final d = LyricsData.fromText('[00:01.00]<00:01.00>Hey <00:01.50>you\n[00:03.00]Next\n', LyricsSource.online);
     expect(d.lines.first.text, 'Hey you');
     expect(d.toText(), contains('<00:01.50>'));
+  });
+
+  test('manual flag and parts survive a save', () {
+    final d = LyricsData(
+      lines: [LyricLine(timestamp: const Duration(seconds: 2), text: 'a b c'), LyricLine(timestamp: const Duration(seconds: 6), text: 'd e f')],
+      synced: true,
+      source: LyricsSource.appStorage,
+      parts: [PartMark(1, 'Bridge: Tyga')],
+    ).withMeta('parts', 'manual');
+    final again = LyricsData.fromText(d.toText(), LyricsSource.appStorage);
+    expect(again.meta['parts'], 'manual');
+    expect(again.parts.single.index, 1);
+    expect(again.parts.single.kind, PartKind.bridge);
   });
 
   test('headers copied onto timed lyrics by text', () {

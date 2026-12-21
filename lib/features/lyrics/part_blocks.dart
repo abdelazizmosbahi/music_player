@@ -9,6 +9,8 @@ import '../../services/audio_player_service.dart';
 import '../../services/lyrics_service.dart';
 import '../../services/web_lyrics_sources.dart';
 import 'lyrics_save_helper.dart';
+import '../../data/models/artist_credits.dart';
+import '../../shared_widgets/artist_avatar.dart';
 
 Color partColor(PartKind k) => switch (k) {
       PartKind.intro => const Color(0xFF7E8CA0),
@@ -193,6 +195,69 @@ Future<void> getPartsFromWeb(BuildContext context, Song song, LyricsData data) a
     return;
   }
   if (!context.mounted) return;
-  await saveLyricsWithFeedback(context, song, data.copyWith(parts: parts).withMeta('parts', null));
+  await saveLyricsWithFeedback(context, song, data.copyWith(parts: parts).withMeta('parts', 'web'));
   messenger.showSnackBar(SnackBar(content: Text('Added ${parts.length} song parts')));
+}
+
+/// Picks a song part and who sings it; returns a header label such as
+/// "Chorus: Justin Bieber & Tyga", "" to remove the part, or null.
+Future<String?> pickPartLabel(BuildContext context, Song song, {PartMark? current}) {
+  final credits = ArtistCredits.of(song);
+  final names = [credits.main, ...credits.featured].where((n) => n.trim().isNotEmpty).toList();
+  var kind = current?.kind ?? PartKind.verse;
+  final picked = <String>{for (final s in current?.singers ?? const <PartSinger>[]) s.name};
+  return showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: const Color(0xFF1E1E1E),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Song part', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final k in PartKind.values)
+                ChoiceChip(
+                  label: Text(k.label),
+                  selected: kind == k,
+                  showCheckmark: false,
+                  selectedColor: partColor(k).withValues(alpha: 0.5),
+                  onSelected: (_) => set(() => kind = k),
+                ),
+            ]),
+            if (names.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              const Text('Who sings it (pick 2+ for together)', style: TextStyle(color: Colors.white70)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final n in names)
+                  FilterChip(
+                    avatar: ArtistAvatar(name: n, size: 24),
+                    label: Text(n),
+                    selected: picked.contains(n),
+                    showCheckmark: false,
+                    onSelected: (on) => set(() => on ? picked.add(n) : picked.remove(n)),
+                  ),
+              ]),
+            ],
+            const SizedBox(height: 12),
+            Row(children: [
+              if (current != null)
+                TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Remove part')),
+              const Spacer(),
+              FilledButton(
+                onPressed: () {
+                  // Same kind keeps its name ("Verse 2"), only singers change.
+                  final base = current != null && current.kind == kind ? current.label.split(':').first.trim() : kind.label;
+                  Navigator.pop(ctx, picked.isEmpty ? base : '$base: ${[for (final n in names) if (picked.contains(n)) n].join(' & ')}');
+                },
+                child: const Text('Set part'),
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    ),
+  );
 }
