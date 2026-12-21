@@ -1,0 +1,154 @@
+{{Icons|Purpose|Gold|BRIT Silver}}
+<tabber>
+Purpose=
+{{Song
+| image    = Purpose.jpg
+| artist   = Justin Bieber
+| album    = {{Albums|Purpose}}
+| recorded = 2015;<br>
+<small>by [[Josh Gudwin]]<br>
+at [[Record Plant|Record Plant Studios]], Hollywood, CA</small>
+| released = November 13, 2015
+| genre    = dance-pop<br><small>EDM<ref>{{cite news|last=Pearce|first=Sheldon|title=Review: Justin Bieber's New Album Will Almost Make You Forgive Him for His Troubled Past|url=https://www.complex.com/music/a/sheldon-pearce/review-justin-bieber-purpose|work=Complex|date=November 16, 2015}}</ref></small>
+| length   = 3:43
+| label    = {{Labels|Schoolboy|SB|RBMG|Def Jam}}
+| writers  = [[Justin Bieber]] • [[Jason Boyd]] • [[Skrillex|Sonny Moore]] • [[Brandon Green]] • [[Nico Hartikainen]] • [[Michael Tucker]]
+| producer = [[Skrillex]] • [[Blood]] • [[Maejor]] • [[Nico Hartikainen]]
+| engineer = Henrique Andrade <small>(assistant)</small>
+| mixed    = [[Josh Gudwin]] • Andrew Wuepper • [[Zeke Mishanec]] <small>(assistant)</small>
+}}“'''Children'''” is a song from the ''[[Purpose (album)|Purpose]]'' album. [[Justin Bieber|Justin]] posted a snippet of the song on [[Instagram]].
+
+== Background ==
+Children happened through Pulse Music. Maejor had heard Nico's stuff and wanted to work with him. 5 months before the record came out, Maejor had an acapella laying around of Children, which was then a guitar demo. Nico worked on the song and sent stems over to Justin's team through Maejor. They were then used by Bloodpop and Skrillex who added the drop. The small elements like Nico's snare sounds were kept.<ref>{{cite news|title=Nico Stadi (Producer) Discusses Remote Songwriting and Production For Justin Bieber and Kylie Minogu (24:29)|url=https://youtu.be/4RUiZ5Um_C4?t=1469|work=YouTube|date=March 28, 2023}}</ref>
+
+== Audio ==
+=== Snippets ===
+https://instagram.com/p/8y3hp3AvuW/
+
+https://www.instagram.com/p/8y3Vo1Avt-/
+
+== Lyrics ==
+{{Scrollbox |content=
+<poem>
+[Verse]
+What about the children?
+Look at all the children we can change
+What about a vision?
+Be a visionary for a change
+We’re the generation
+Who’s gonna be the one to fight for it
+We’re the inspiration
+Do you believe enough to die for it?
+
+[Chorus]
+Who’s got the heart? Who’s got it?
+Whose heart is the biggest?
+Wear it on your sleeve
+Bet we can make a difference (Oh yeah)
+Who’s got the heart? Who’s got it?
+Whose heart is the biggest? (Now)
+Wear it on your sleeve
+Bet we can make a difference (Oh yeah)
+
+[Post-Chorus]
+Oh yeah
+Who’s got the heart?
+Oh yeah
+Oh yeah
+Oh yeah
+
+[Verse]
+What about the children?
+Look at all the children we can change
+What about a vision?
+Be a visionary for a change
+We’re the generation (Oh, whoa oh)
+Who’s gonna be the one to fight for it (Oh, whoa oh)
+We’re the inspiration
+Do you believe enough to die for it? 
+To die for it
+
+[Chorus]
+Who’s got the heart? Who’s got it?
+Whose heart is the biggest?
+Wear it on your sleeve
+Bet we can make a difference (Oh yeah)
+Who’s got the heart? Who’s got it?
+Whose heart is the biggest?
+Wear it on your sleeve
+Bet we can make a difference (Oh yeah)
+Oh, whoa, now
+Bet we can make a difference (Oh yeah)
+
+[Post-Chorus]
+Oh yeah
+Who’s got the heart?
+Oh yeah
+Oh yeah
+Oh yeah
+</poem>}}
+
+|-|Demo=
+{{Song
+| image    = Purpose unreleased.png
+| recorded = 2014;<br>
+<small>by [[Josh Gudwin]]<br>
+at [[Record Plant|Record Plant Studios]], Hollywood, CA</small>
+| leaked   = July 4, 2024
+| genre    = alt-pop
+| length   = 2:27
+| writers  = [[Justin Bieber]] • [[Jason Boyd]]
+| producer = 
+| engineer = Henrique Andrade <small>(assistant)</small>
+| mixed    = [[Josh Gudwin]] • Andrew Wuepper • Zeke Mishanec <small>(assistant)</small>
+}}
+
+== Lyrics ==
+{{Scrollbox |content=
+<poem>
+[Verse]
+What about the children?
+Look at all the children we can change
+What about a vision?
+Be a visionary for a change
+We’re the generation
+Who’s gonna be the one to fight for it
+We’re the inspiration
+Do you believe enough to die for it?
+
+[Chorus]
+Whenever
+Who’s got the heart? Who’s got it?
+Whose heart is the biggest?
+Wear it on your sleeve
+Bet we can make a difference (Oh yeah)
+Who’s got the heart? Who’s got it?
+Whose heart is the biggest? (Now)
+Whenever
+
+[Open Verse]
+
+[Chorus]
+Whenever
+Who’s got the heart? Who’s got it?
+Whose heart is the biggest?
+Wear it on your sleeve
+Bet we can make a difference (Oh yeah)
+Now
+Whenever
+</poem>}}
+</tabber>
+{{Purpose}}
+
+== References ==
+{{reflist}}
+
+[[es:Children]]
+[[Category:Songs]]
+[[Category:Dance-pop songs]]
+[[Category:EDM songs]]
+[[Category:Alt-pop songs]]
+[[Category:Purpose songs]]
+[[Category:Purpose World Tour songs]]
+[[Category:Purpose era]]
+[[Category:Certified gold songs]]

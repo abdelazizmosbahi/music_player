@@ -1,3 +1,4 @@
+import '../bp_versions/bp_versions.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -197,7 +198,16 @@ class _LyricsSearchSheetState extends State<_LyricsSearchSheet> {
       itemBuilder: (_, i) {
         final r = results[i];
         return ListTile(
-          onTap: () => setState(() => _preview = r),
+          onTap: () {
+            if (r.versions > 1) {
+              // Several versions on the page: choose the one that is your file.
+              final ctx = Navigator.of(context).context;
+              Navigator.of(context).pop();
+              showBpVersionPicker(ctx, widget.song);
+              return;
+            }
+            setState(() => _preview = r);
+          },
           title: Text(r.trackName, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(
             '${r.artistName}${r.albumName.isNotEmpty ? ' · ${r.albumName}' : ''}',

@@ -1,3 +1,4 @@
+import 'app_features.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -27,6 +28,10 @@ class OnlineLyricsResult {
   /// Fetches the lyrics on demand (Genius pages are only loaded when previewed).
   final Future<String?> Function()? loader;
 
+  /// Bieberpedia pages with several versions of the song: one result that
+  /// opens the version picker.
+  final int versions;
+
   OnlineLyricsResult({
     required this.trackName,
     required this.artistName,
@@ -36,6 +41,7 @@ class OnlineLyricsResult {
     this.plainLyrics,
     this.source = 'LRCLIB',
     this.loader,
+    this.versions = 1,
   });
 
   bool get hasSynced => (syncedLyrics ?? '').trim().isNotEmpty;
@@ -365,7 +371,22 @@ class LyricsService {
   }
 
   Future<List<OnlineLyricsResult>> _bieberpediaResults(String title) async {
-    final info = await BieberpediaSource.instance.lookupTitle(title);
+    var info = await BieberpediaSource.instance.lookupTitle(title);
+    if (info != null && info.multi && !AppFeatures.isOn(Feature.bpVersions)) {
+      info = info.pick(info.versions.first.name);
+    }
+    if (info != null && info.multi) {
+      return [
+        OnlineLyricsResult(
+          trackName: '${info.pageTitle} · ${info.versions.length} versions',
+          artistName: 'Justin Bieber',
+          albumName: '',
+          duration: Duration.zero,
+          source: 'Bieberpedia',
+          versions: info.versions.length,
+        ),
+      ];
+    }
     if (info?.lyrics == null) return [];
     return [
       OnlineLyricsResult(

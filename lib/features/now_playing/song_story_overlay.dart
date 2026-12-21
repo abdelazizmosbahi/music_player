@@ -1,3 +1,5 @@
+import '../../services/app_features.dart';
+import '../bp_versions/bp_versions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -34,7 +36,12 @@ class _SongStoryOverlayState extends ConsumerState<SongStoryOverlay> {
   Widget build(BuildContext context) {
     if (!BieberpediaSource.isBieberSong(widget.song)) return const SizedBox.shrink();
     final info = ref.watch(bieberpediaInfoProvider(widget.song)).valueOrNull;
-    final text = info?.description;
+    final multi = (info?.multi ?? false) && AppFeatures.isOn(Feature.bpVersions);
+    final text = info?.description ??
+        (multi
+            ? '${info!.versions.length} versions of this song on Bieberpedia: '
+                '${info.versions.map((v) => v.name).join(', ')}. Choose the one that is your file.'
+            : null);
     if (text == null || text.isEmpty) return const SizedBox.shrink();
 
     return ClipRRect(
@@ -73,14 +80,36 @@ class _SongStoryOverlayState extends ConsumerState<SongStoryOverlay> {
                 children: [
                   const Icon(Icons.auto_stories_rounded, size: 13, color: Colors.white60),
                   const SizedBox(width: 5),
-                  Text(
-                    'BIEBERPEDIA · ${_expanded ? 'tap to close' : 'tap to read'}',
-                    style: AppTextStyles.labelSmall.copyWith(
-                      color: Colors.white60,
-                      letterSpacing: 0.8,
-                      fontSize: 10,
+                  Flexible(
+                    child: Text(
+                      multi ? 'BIEBERPEDIA' : 'BIEBERPEDIA · ${_expanded ? 'tap to close' : 'tap to read'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.labelSmall.copyWith(
+                        color: Colors.white60,
+                        letterSpacing: 0.8,
+                        fontSize: 10,
+                      ),
                     ),
                   ),
+                  if (multi) ...[
+                    const Spacer(),
+                    // "Change version" on the story card.
+                    GestureDetector(
+                      onTap: () => showBpVersionPicker(context, widget.song),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          info!.chosen == null ? 'Choose version' : '${info.chosen} · change',
+                          style: AppTextStyles.labelSmall.copyWith(color: Colors.white, fontSize: 10),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ],

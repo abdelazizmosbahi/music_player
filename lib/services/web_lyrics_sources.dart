@@ -1,9 +1,11 @@
+import 'app_features.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import '../data/models/song.dart';
+import 'song_store.dart';
 
 void _log(String m) => debugPrint('[WebLyrics] $m');
 
@@ -221,6 +223,32 @@ class GeniusSource {
 // Bieberpedia (justinbieber.fandom.com, MediaWiki API)
 // ═══════════════════════════════════════════════════════════════
 
+/// One version of a song on a Bieberpedia page (a tab such as "V2 (Tyga)"
+/// or "Demo", or a sub-heading in the Lyrics section).
+class BpVersion {
+  final String name;
+  final String artists;
+  final String? lyrics;
+
+  /// Lyrics with part headers and who-sings-what kept: '''bold''' → **bold**,
+  /// ''italic'' → *italic* (item 12 styles each singer from these).
+  final String? marked;
+  final String story;
+  final String? date; // released / leaked, as written
+  const BpVersion({required this.name, this.artists = '', this.lyrics, this.marked, this.story = '', this.date});
+
+  Map<String, dynamic> toJson() =>
+      {'name': name, 'artists': artists, 'lyrics': lyrics, 'marked': marked, 'story': story, 'date': date};
+  factory BpVersion.fromJson(Map<String, dynamic> j) => BpVersion(
+        name: j['name'] as String? ?? '',
+        artists: j['artists'] as String? ?? '',
+        lyrics: j['lyrics'] as String?,
+        marked: j['marked'] as String?,
+        story: j['story'] as String? ?? '',
+        date: j['date'] as String?,
+      );
+}
+
 class BieberpediaInfo {
   final String pageTitle;
   final String? description;
@@ -229,19 +257,69 @@ class BieberpediaInfo {
   /// Full release date from the page ("released = October 22, 2015"); null
   /// when the page only gives a year or nothing.
   final DateTime? released;
-  const BieberpediaInfo({required this.pageTitle, this.description, this.lyrics, this.released});
+
+  /// Every version on the page (empty or one = a single-version page).
+  final List<BpVersion> versions;
+
+  /// History that belongs to the whole page, shown under each version's own.
+  final String pageStory;
+
+  /// The version you chose for this file (null = not chosen / single).
+  final String? chosen;
+  const BieberpediaInfo({
+    required this.pageTitle,
+    this.description,
+    this.lyrics,
+    this.released,
+    this.versions = const [],
+    this.pageStory = '',
+    this.chosen,
+  });
+
+  bool get multi => versions.length > 1;
+
+  /// This info as seen through one version: its lyrics, its story + the page's.
+  BieberpediaInfo pick(String? name) {
+    if (!multi) return this;
+    final v = versions.where((v) => v.name == name).firstOrNull;
+    if (v == null) {
+      // Not chosen yet: no lyrics are used, the story is the shared part.
+      return BieberpediaInfo(
+          pageTitle: pageTitle,
+          description: pageStory.isEmpty ? null : pageStory,
+          released: released,
+          versions: versions,
+          pageStory: pageStory);
+    }
+    final story = [v.story, pageStory].where((s) => s.isNotEmpty).join('\n\n');
+    return BieberpediaInfo(
+      pageTitle: pageTitle,
+      description: story.isEmpty ? null : BieberpediaSource._shorten(story, 900),
+      lyrics: v.lyrics,
+      released: released,
+      versions: versions,
+      pageStory: pageStory,
+      chosen: v.name,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'pageTitle': pageTitle,
         'description': description,
         'lyrics': lyrics,
         'released': released?.toIso8601String().substring(0, 10),
+        'versions': [for (final v in versions) v.toJson()],
+        'pageStory': pageStory,
       };
   factory BieberpediaInfo.fromJson(Map<String, dynamic> j) => BieberpediaInfo(
         pageTitle: j['pageTitle'] as String? ?? '',
         description: j['description'] as String?,
         lyrics: j['lyrics'] as String?,
         released: DateTime.tryParse(j['released'] as String? ?? ''),
+        versions: [
+          for (final v in (j['versions'] as List? ?? const [])) BpVersion.fromJson((v as Map).cast<String, dynamic>()),
+        ],
+        pageStory: j['pageStory'] as String? ?? '',
       );
 
   static const _months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august',
@@ -278,7 +356,24 @@ class BieberpediaSource {
     return hay.contains('bieber') || hay.contains('biebs');
   }
 
-  Future<BieberpediaInfo?> infoFor(Song song) {
+  /// Your version choice per file (item 14): path → {"v": version name}.
+  static final choices = SongStore('bp_version');
+
+  /// The page as seen through the version you chose for this file.
+  Future<BieberpediaInfo?> infoFor(Song song) async {
+    final raw = await rawInfoFor(song);
+    if (raw == null || !raw.multi) return raw;
+    // Switched off: the first version, as before.
+    if (!AppFeatures.isOn(Feature.bpVersions)) return raw.pick(raw.versions.first.name);
+    await choices.load();
+    return raw.pick((choices[song.filePath] as Map?)?['v'] as String?);
+  }
+
+  Future<void> choose(Song song, String? version) =>
+      choices.put(song.filePath, version == null ? null : {'v': version});
+
+  /// Every version, before any choice.
+  Future<BieberpediaInfo?> rawInfoFor(Song song) {
     if (!isBieberSong(song)) return Future.value(null);
     if (_memory.containsKey(song.id)) return Future.value(_memory[song.id]);
     return _inflight[song.id] ??= _load(song).then((v) {
@@ -302,14 +397,14 @@ class BieberpediaSource {
     for (final page in candidates.take(3)) {
       final info = await _parsePage(page);
       if (info == null) return (info: null, networkOk: false);
-      if (info.description != null || info.lyrics != null) return (info: info, networkOk: true);
+      if (info.description != null || info.lyrics != null || info.multi) return (info: info, networkOk: true);
     }
     return (info: null, networkOk: true);
   }
 
   Future<File> _cacheFile(String songId) async {
     final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/bieberpedia_v4/$songId.json'); // v4: + release date, numbered titles
+    return File('${dir.path}/bieberpedia_v5/$songId.json'); // v5: + every version of the song
   }
 
   Future<BieberpediaInfo?> _load(Song song) async {
@@ -401,38 +496,109 @@ class BieberpediaSource {
       return BieberpediaInfo(pageTitle: page);
     }
     if (!wikitext.contains('{{Song')) return BieberpediaInfo(pageTitle: page);
+    return parseWikitext(page, wikitext);
+  }
 
-    // Split "== Heading ==" sections.
+  /// Splits "== Heading ==" sections; the text before the first is 'intro'.
+  static Map<String, String> _sections(String w) {
     final sections = <String, String>{};
-    final headingRe = RegExp(r'^==\s*([^=].*?)\s*==\s*$', multiLine: true);
-    final matches = headingRe.allMatches(wikitext).toList();
-    final intro = matches.isEmpty ? wikitext : wikitext.substring(0, matches.first.start);
+    final matches = RegExp(r'^==\s*([^=].*?)\s*==\s*$', multiLine: true).allMatches(w).toList();
+    sections['intro'] = matches.isEmpty ? w : w.substring(0, matches.first.start);
     for (var i = 0; i < matches.length; i++) {
-      final end = i + 1 < matches.length ? matches[i + 1].start : wikitext.length;
-      sections[matches[i][1]!.toLowerCase()] = wikitext.substring(matches[i].end, end);
+      final end = i + 1 < matches.length ? matches[i + 1].start : w.length;
+      sections[matches[i][1]!.toLowerCase()] = w.substring(matches[i].end, end);
     }
+    return sections;
+  }
 
+  static String? _field(String w, String name) {
+    final m = RegExp('^\\|\\s*$name\\s*=(.*)\$', multiLine: true).firstMatch(w);
+    final v = m == null ? '' : _plain(m[1]!.replaceAll(RegExp(r'<small>.*?</small>'), ''), keepLines: true).trim();
+    return v.isEmpty ? null : v.replaceAll('\n', ' ');
+  }
+
+  /// All poems of a Lyrics section → (plain, marked), or null when too short.
+  static (String, String)? _poems(String section) {
+    final poems = RegExp(r'<poem>([\s\S]*?)</poem>').allMatches(section).map((m) => m[1]!).toList();
+    final raw = poems.isEmpty ? section : poems.join('\n\n');
+    final plain = _plain(raw, keepLines: true);
+    if (plain.split('\n').where((l) => l.trim().isNotEmpty).length < 4) return null;
+    final marked = _plain(
+        raw.replaceAll("'''", '**').replaceAllMapped(RegExp(r"''(.+?)''"), (m) => '*${m[1]}*'),
+        keepLines: true);
+    return (plain, marked);
+  }
+
+  static String _story(Map<String, String> s) => [
+        _plain(s['intro'] ?? ''),
+        _plain(s['background'] ?? ''),
+      ].where((t) => t.isNotEmpty).join('\n\n');
+
+  /// Wikitext of a song page → info with every version (tabs, or several
+  /// "=== Name ===" poems under Lyrics). Public for tests.
+  static BieberpediaInfo parseWikitext(String page, String wikitext) {
     final rel = RegExp(r'^\|\s*released\s*=(.*)$', multiLine: true).firstMatch(wikitext);
     final released = rel == null ? null : BieberpediaInfo.parseDate(rel[1]!);
 
-    final introText = _plain(intro);
-    final background = _plain(sections['background'] ?? '');
-    final description = _shorten([introText, background].where((s) => s.isNotEmpty).join('\n\n'), 700);
-
-    String? lyrics;
-    final lyricsSection = sections['lyrics'];
-    if (lyricsSection != null) {
-      final poem = RegExp(r'<poem>([\s\S]*?)</poem>').firstMatch(lyricsSection);
-      final raw = poem != null ? poem[1]! : lyricsSection;
-      final cleaned = _plain(raw, keepLines: true);
-      if (cleaned.split('\n').where((l) => l.trim().isNotEmpty).length >= 4) lyrics = cleaned;
+    final versions = <BpVersion>[];
+    var pageStory = '';
+    final tab = RegExp(r'<tabber>([\s\S]*?)</tabber>').firstMatch(wikitext);
+    if (tab != null) {
+      // Tabs: "Name=" first, then "|-|Name=" for the next ones.
+      for (final part in tab[1]!.split(RegExp(r'^\|-\|', multiLine: true))) {
+        final head = RegExp(r'^\s*([^\n=]{1,60})=\s*\n').firstMatch(part);
+        if (head == null) continue;
+        final body = part.substring(head.end);
+        final s = _sections(body);
+        final p = s['lyrics'] == null ? null : _poems(s['lyrics']!);
+        final artists = [_field(body, 'artist'), _field(body, 'feat')].whereType<String>().join(' feat. ');
+        versions.add(BpVersion(
+          name: head[1]!.trim(),
+          artists: artists,
+          lyrics: p?.$1,
+          marked: p?.$2,
+          story: _shorten(_story(s), 700),
+          date: _field(body, 'released') ?? _field(body, 'leaked'),
+        ));
+      }
+      final outside = wikitext.substring(0, tab.start) + wikitext.substring(tab.end);
+      pageStory = _shorten(_story(_sections(outside)), 700);
+    } else {
+      final s = _sections(wikitext);
+      pageStory = _shorten(_story(s), 700);
+      final lyr = s['lyrics'] ?? '';
+      // Several "=== Name ===" sub-headings, each with its own poem.
+      final subs = RegExp(r'^===\s*(.*?)\s*===\s*$', multiLine: true).allMatches(lyr).toList();
+      for (var i = 0; i < subs.length; i++) {
+        final end = i + 1 < subs.length ? subs[i + 1].start : lyr.length;
+        final chunk = lyr.substring(subs[i].end, end);
+        if (!chunk.contains('<poem>')) continue;
+        final p = _poems(chunk);
+        if (p != null) versions.add(BpVersion(name: subs[i][1]!, lyrics: p.$1, marked: p.$2));
+      }
+      if (versions.length < 2) {
+        versions.clear();
+        final p = s['lyrics'] == null ? null : _poems(s['lyrics']!);
+        return BieberpediaInfo(
+          pageTitle: page,
+          description: pageStory.isEmpty ? null : pageStory,
+          lyrics: p?.$1,
+          released: released,
+          versions: p == null ? const [] : [BpVersion(name: page, lyrics: p.$1, marked: p.$2, story: pageStory)],
+        );
+      }
     }
-
+    if (versions.length == 1) {
+      final v = versions.first;
+      final story = [v.story, pageStory].where((t) => t.isNotEmpty).join('\n\n');
+      return BieberpediaInfo(
+          pageTitle: page, description: story.isEmpty ? null : story, lyrics: v.lyrics, released: released, versions: versions);
+    }
     return BieberpediaInfo(
       pageTitle: page,
-      description: description.isEmpty ? null : description,
-      lyrics: lyrics,
       released: released,
+      versions: versions,
+      pageStory: pageStory,
     );
   }
 
