@@ -110,17 +110,26 @@ class _AlbumArtWithLyricsState extends ConsumerState<_AlbumArtWithLyrics> {
                   ),
           ),
         ),
-        if (videosOn) MusicVideoChip(song: widget.song) else const SizedBox(height: 4),
-        lyricsAsync.when(
-          data: (data) {
-            if (data.isEmpty) return const SizedBox(height: 40);
-            return _CurrentLyricLine(
-              lyrics: data.synced ? data.lines : const [],
-              lyricsSync: _lyricsSync,
-            );
-          },
-          loading: () => const SizedBox(height: 40),
-          error: (_, __) => const SizedBox(height: 40),
+        // Fixed-height slots: the cover keeps the same size whether or not
+        // a song has a video or lyrics (it's sized by the screen only).
+        SizedBox(
+          height: videosOn ? 36 : 4,
+          child: videosOn ? Center(child: MusicVideoChip(song: widget.song)) : null,
+        ),
+        SizedBox(
+          height: _CurrentLyricLine.slotHeight,
+          child: !lyricsOn
+              ? null
+              : lyricsAsync.when(
+                  data: (data) => data.isEmpty
+                      ? const SizedBox.shrink()
+                      : _CurrentLyricLine(
+                          lyrics: data.synced ? data.lines : const [],
+                          lyricsSync: _lyricsSync,
+                        ),
+                  loading: () => const SizedBox.shrink(),
+                  error: (_, __) => const SizedBox.shrink(),
+                ),
         ),
       ],
     );
@@ -130,6 +139,7 @@ class _AlbumArtWithLyricsState extends ConsumerState<_AlbumArtWithLyrics> {
 // ─── Current Lyric Line (listens to position internally) ──────────
 
 class _CurrentLyricLine extends ConsumerStatefulWidget {
+  static const double slotHeight = 72;
   final List<LyricLine> lyrics;
   final LyricsSyncService lyricsSync;
   const _CurrentLyricLine({
@@ -174,10 +184,14 @@ class _CurrentLyricLineState extends ConsumerState<_CurrentLyricLine> {
         ));
       },
       child: Container(
-        height: 72,
+        height: _CurrentLyricLine.slotHeight,
         padding: const EdgeInsets.symmetric(horizontal: 24),
         alignment: Alignment.center,
-        child: AnimatedSwitcher(
+        // Long lines wrap to two, then get smaller instead of growing the
+        // slot (also with large system font sizes).
+        child: LayoutBuilder(builder: (context, box) => FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox(width: box.maxWidth, child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 250),
           child: DefaultTextStyle(
             key: ValueKey(text),
@@ -194,12 +208,12 @@ class _CurrentLyricLineState extends ConsumerState<_CurrentLyricLine> {
                   ),
             child: LyricText(
               text.isNotEmpty ? text : 'Tap for lyrics',
-              maxLines: 2,
+              maxLines: 3,
               overflow: TextOverflow.ellipsis,
               align: TextAlign.center,
             ),
           ),
-        ),
+        )))),
       ),
     );
   }
