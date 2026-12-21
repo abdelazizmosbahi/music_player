@@ -1,3 +1,4 @@
+import '../era/era_mode.dart';
 import '../versions/versions.dart';
 import '../transitions/pair_transitions.dart';
 import '../anniversary/release_days.dart';
@@ -395,7 +396,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 Row(
                   children: [
                     Flexible(
-                      child: MarqueeText(song.title, key: ValueKey('t_${song.id}'), style: AppTextStyles.nowPlayingTitle),
+                      child: ValueListenableBuilder<Map<String, String>>(
+                        valueListenable: EraMode.overrides,
+                        builder: (_, __, ___) {
+                          final era = EraMode.of(song);
+                          return MarqueeText(song.title,
+                              key: ValueKey('t_${song.id}_${era?.key}'),
+                              style: era?.font(AppTextStyles.nowPlayingTitle) ?? AppTextStyles.nowPlayingTitle);
+                        },
+                      ),
                     ),
                     if (song.version.isNotEmpty) ...[
                       const SizedBox(width: 8),
@@ -720,6 +729,16 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 onTap: () {
                   Navigator.pop(context);
                   showConvertSheet(this.context, [song]);
+                },
+              ),
+              if (AppFeatures.isOn(Feature.eraMode))
+              ListTile(
+                leading: const Icon(Icons.palette_rounded),
+                title: const Text('Era look'),
+                subtitle: Text(EraMode.of(song)?.name ?? 'None for this album'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showEraPicker(this.context, song);
                 },
               ),
               if (AppFeatures.isOn(Feature.versions))

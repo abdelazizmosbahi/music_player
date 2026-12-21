@@ -1,3 +1,4 @@
+import '../era/era_mode.dart';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui';
@@ -110,6 +111,18 @@ class PlayerBackground extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Era mode (item 19): the album's era look replaces the theme.
+    return ValueListenableBuilder<Map<String, String>>(
+      valueListenable: EraMode.overrides,
+      builder: (_, __, ___) {
+        final era = EraMode.of(song);
+        if (era != null) return EraBackground(era: era, child: child);
+        return _themed(ref);
+      },
+    );
+  }
+
+  Widget _themed(WidgetRef ref) {
     final theme = ref.watch(playerThemeProvider);
     final base = playerBaseColor(ref, theme, song);
 

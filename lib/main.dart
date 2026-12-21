@@ -1,3 +1,4 @@
+import 'features/era/era_mode.dart';
 import 'features/versions/versions.dart';
 import 'features/lyrics_find/lyrics_find.dart';
 import 'features/transitions/pair_transitions.dart';
@@ -67,6 +68,7 @@ Future<void> main() async {
   unawaited(loadAlphabetStyle());
   SongStore.onChanged = BackupService.schedule;
   unawaited(loadCalmLyricEffects());
+  unawaited(EraMode.load());
   // FFmpeg keeps every past run's logs in memory: keep only a few.
   unawaited(FFmpegKitConfig.setSessionHistorySize(3));
   AutoRescan.instance.start();
