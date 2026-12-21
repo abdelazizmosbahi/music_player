@@ -1,3 +1,4 @@
+import 'services/loudness_service.dart';
 import 'services/custom_artist_photos.dart';
 import 'dart:async';
 import 'dart:io';
@@ -46,6 +47,7 @@ Future<void> main() async {
 
   unawaited(SongInfoBackup.load());
   unawaited(CustomArtistPhotos.load());
+  await LoudnessService.instance.load();
   AutoRescan.instance.start();
 
   // Start with a stub so the UI can render immediately.

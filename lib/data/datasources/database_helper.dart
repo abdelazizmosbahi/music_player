@@ -46,7 +46,9 @@ class DatabaseHelper {
         genre TEXT NOT NULL DEFAULT '',
         year INTEGER NOT NULL DEFAULT 0,
         userEdited INTEGER NOT NULL DEFAULT 0,
-        version TEXT NOT NULL DEFAULT ''
+        version TEXT NOT NULL DEFAULT '',
+        lufs REAL,
+        truePeak REAL
       )
     ''');
 
@@ -123,6 +125,11 @@ class DatabaseHelper {
     }
     if (oldVersion < 4) {
       await db.execute("ALTER TABLE songs ADD COLUMN version TEXT NOT NULL DEFAULT ''");
+    }
+    if (oldVersion < 5) {
+      // Loudness (LUFS) and true peak (dBTP), measured once per song.
+      await db.execute('ALTER TABLE songs ADD COLUMN lufs REAL');
+      await db.execute('ALTER TABLE songs ADD COLUMN truePeak REAL');
     }
   }
 

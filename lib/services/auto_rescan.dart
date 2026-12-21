@@ -1,3 +1,4 @@
+import 'loudness_service.dart';
 import 'backup_service.dart';
 import 'dart:async';
 import 'package:flutter/widgets.dart';
@@ -53,6 +54,13 @@ class AutoRescan with WidgetsBindingObserver {
         await NativeBridge.syncFolders();
       }
       await rescanInBackground(onlyIfChanged: true);
+      // Measure the loudness of songs not measured yet (in the background).
+      final c = appContainer;
+      if (c != null) {
+        final audio = c.read(audioServiceProvider);
+        LoudnessService.instance.isPlaying = () => audio.handler.playing;
+        LoudnessService.instance.scan(await c.read(mediaRepositoryProvider).getAllSongs());
+      }
     } catch (_) {
     } finally {
       if (!firstScan.isCompleted) firstScan.complete();

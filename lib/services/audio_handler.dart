@@ -1,3 +1,4 @@
+import 'loudness_service.dart';
 import 'playback_log.dart';
 import 'dart:async';
 import 'dart:io';
@@ -22,11 +23,35 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Each player gets its own equalizer (used by the DJ-style transitions).
   final Map<AudioPlayer, AndroidEqualizer> _eqOf = {};
 
+  // ─── Same volume for every song ─────────────────────────────
+  /// Boost for quiet songs, and each player's song gain (dB).
+  final Map<AudioPlayer, AndroidLoudnessEnhancer> _boostOf = {};
+  final Map<AudioPlayer, double> _gainOf = {};
+
+  /// The ONE place that sets a player's volume: song gain × [fade].
+  Future<void> _setLevel(AudioPlayer p, double fade) =>
+      p.setVolume((LoudnessService.volumeFor(_gainOf[p] ?? 0) * fade).clamp(0.0, 1.0));
+
+  /// Sets [p]'s gain for [song] before it plays: loud songs are turned
+  /// down with the volume, quiet ones boosted by the enhancer.
+  Future<void> _prepareLevel(AudioPlayer p, Song song) async {
+    final db = LoudnessService.instance.gainDb(song);
+    _gainOf[p] = db;
+    final b = _boostOf[p];
+    if (b == null) return;
+    try {
+      await b.setTargetGain(db > 0 ? db : 0);
+      await b.setEnabled(db > 0);
+    } catch (_) {}
+  }
+
   AudioPlayer _newPlayer() {
     if (!Platform.isAndroid) return AudioPlayer();
     final eq = AndroidEqualizer();
-    final p = AudioPlayer(audioPipeline: AudioPipeline(androidAudioEffects: [eq]));
+    final boost = AndroidLoudnessEnhancer();
+    final p = AudioPlayer(audioPipeline: AudioPipeline(androidAudioEffects: [eq, boost]));
     _eqOf[p] = eq;
+    _boostOf[p] = boost;
     // Tell the phone's own sound engines (Dolby Atmos, DTS, …) about this
     // player so their effects apply to LocalWave too.
     p.androidAudioSessionIdStream.where((id) => id != null).distinct().listen((id) {
@@ -251,9 +276,11 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     PlaybackLog.add('preload next: ${_queue[next].title}');
     final token = _loadToken;
     try {
-      await _standby.setVolume(0);
+      await _setLevel(_standby, 0);
       await _standby.setLoopMode(LoopMode.off);
       await _standby.setFilePath(_queue[next].filePath);
+      await _prepareLevel(_standby, _queue[next]);
+      await _setLevel(_standby, 0);
       // Effects set while it's silent, so the switch doesn't change them.
       if (_eqOn) await _applyEq(_standby).timeout(const Duration(seconds: 1), onTimeout: () {});
       if (token == _loadToken) {
@@ -297,7 +324,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     final outgoing = _player;
     final incoming = _standby;
     final next = _preloadedIndex!;
-    incoming.setVolume(startVolume);
+    _setLevel(incoming, startVolume);
     incoming.play(); // already loaded → starts immediately
     _player = incoming;
     _standby = outgoing;
@@ -327,16 +354,16 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     _fadeTimer = Timer.periodic(const Duration(milliseconds: 40), (t) {
       final p = (DateTime.now().difference(start).inMilliseconds / totalMs).clamp(0.0, 1.0);
       if (bassSwap) {
-        incoming.setVolume(min(1.0, p * 2));
-        outgoing.setVolume(p < 0.5 ? 1.0 : 1 - (p - 0.5) * 2);
+        _setLevel(incoming, min(1.0, p * 2));
+        _setLevel(outgoing, p < 0.5 ? 1.0 : 1 - (p - 0.5) * 2);
         if (!swapped && p >= 0.5) {
           swapped = true;
           unawaited(_setLows(outgoing, -15));
           unawaited(_setLows(incoming, 0));
         }
       } else {
-        incoming.setVolume(p);
-        outgoing.setVolume(1 - p);
+        _setLevel(incoming, p);
+        _setLevel(outgoing, 1 - p);
       }
       if (p >= 1) {
         t.cancel();
@@ -364,7 +391,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       switch (style) {
         case TransitionStyle.riser:
           // The song thins out (bass filtered away) while the riser builds.
-          outgoing.setVolume(1 - 0.4 * f);
+          _setLevel(outgoing, 1 - 0.4 * f);
           if (lowsCut == 0 && f > 0.35) {
             lowsCut = 1;
             unawaited(_setLows(outgoing, -8));
@@ -377,13 +404,13 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
           final s = max(0.25, 1 - 0.75 * pow(f, 1.4).toDouble());
           outgoing.setSpeed(s);
           if (Platform.isAndroid) outgoing.setPitch(s);
-          outgoing.setVolume(1 - pow(f, 2).toDouble());
+          _setLevel(outgoing, 1 - pow(f, 2).toDouble());
         case TransitionStyle.chop:
           // Rhythmic stutter (1/8 notes at ~120 BPM) that gets tighter.
           const step = 125;
           final within = elapsed % step;
           final on = f < 0.2 || within < step * (1 - 0.75 * f);
-          outgoing.setVolume(on ? 1 : 0);
+          _setLevel(outgoing, on ? 1 : 0);
         default:
           break;
       }
@@ -401,7 +428,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
   void _finishOutgoing(AudioPlayer p) {
     p.stop();
-    p.setVolume(1);
+    _setLevel(p, 1);
     p.setSpeed(1);
     if (Platform.isAndroid) p.setPitch(1);
     unawaited(_resetEq(p));
@@ -501,7 +528,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     _preloadedIndex = null;
     _preloadedId = null;
     for (final p in [_player, _standby]) {
-      p.setVolume(1);
+      _setLevel(p, 1);
       p.setSpeed(1);
       if (Platform.isAndroid) p.setPitch(1);
       unawaited(_resetEq(p));
@@ -870,6 +897,8 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     try {
       await _player.setFilePath(song.filePath);
       if (token != _loadToken) return; // a newer skip already took over
+      await _prepareLevel(_player, song);
+      await _setLevel(_player, 1);
       _failures = 0;
       // Effects go on BEFORE the song starts, never while it plays.
       if (_eqOn) await _applyEq(_player).timeout(const Duration(seconds: 1), onTimeout: () {});

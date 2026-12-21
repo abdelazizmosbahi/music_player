@@ -1,3 +1,4 @@
+import '../../services/loudness_service.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -126,6 +127,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             },
           ),
           _buildTransitionPicker(),
+          _buildLevelPicker(),
           _buildSwitchTile(
             title: 'Gapless Playback',
             subtitle: 'Seamless transitions between songs',
@@ -614,6 +616,58 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
         ],
       ),
+    );
+  }
+
+  /// Same volume for every song: Off / Match songs / Match per album, and
+  /// the target level.
+  Widget _buildLevelPicker() {
+    final l = LoudnessService.instance;
+    return ListTile(
+      leading: const Icon(Icons.equalizer_rounded, color: AppColors.accent),
+      title: Text('Same volume for every song', style: AppTextStyles.bodyLarge),
+      subtitle: Text(
+        '${l.mode.label}${l.mode == LevelMode.off ? '' : ' · ${l.target.round()} LUFS'} · ${l.measured} songs measured',
+        style: AppTextStyles.bodySmallSecondary,
+      ),
+      onTap: () async {
+        await showModalBottomSheet<void>(
+          context: context,
+          backgroundColor: AppColors.card,
+          builder: (c) => StatefulBuilder(
+            builder: (c, set) => SafeArea(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                for (final m in LevelMode.values)
+                  RadioListTile<LevelMode>(
+                    value: m,
+                    groupValue: l.mode,
+                    title: Text(m.label),
+                    subtitle: Text(m.description),
+                    onChanged: (v) async {
+                      await l.setMode(v!);
+                      set(() {});
+                    },
+                  ),
+                SwitchListTile(
+                  value: l.target <= -18,
+                  title: const Text('Quieter target (-18 LUFS)'),
+                  subtitle: const Text('Very quiet songs can reach it without distortion'),
+                  onChanged: (v) async {
+                    await l.setMode(l.mode, newTarget: v ? -18 : -14);
+                    set(() {});
+                  },
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Text('Applies from the next song. The files are never changed.',
+                      style: TextStyle(color: AppColors.textTertiary, fontSize: 12)),
+                ),
+              ]),
+            ),
+          ),
+        );
+        if (mounted) setState(() {});
+      },
     );
   }
 
