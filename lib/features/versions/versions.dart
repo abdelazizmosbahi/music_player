@@ -1,3 +1,4 @@
+import 'family_tree.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
@@ -173,7 +174,18 @@ Future<void> showVersionsSheet(BuildContext context, WidgetRef ref, Song song) a
         return ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.8),
           child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 20, 16, 24), children: [
-            const Text('Versions', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+            Row(children: [
+              const Expanded(child: Text('Versions', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700))),
+              if (AppFeatures.isOn(Feature.familyTree))
+                TextButton.icon(
+                  icon: const Icon(Icons.account_tree_rounded),
+                  label: const Text('Family tree'),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    showFamilyTree(context, song);
+                  },
+                ),
+            ]),
             const SizedBox(height: 4),
             Text('Playing: ${Versions.label(song)}', style: const TextStyle(color: Colors.white60)),
             const SizedBox(height: 12),
