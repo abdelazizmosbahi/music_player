@@ -105,6 +105,8 @@ class AudioPlayerService {
   set crossfadeSeconds(int s) => _audioHandler.crossfadeSeconds = s;
   TransitionStyle get transitionStyle => _audioHandler.transitionStyle;
   set transitionStyle(TransitionStyle s) => _audioHandler.transitionStyle = s;
+  bool get transitionSounds => _audioHandler.transitionSounds;
+  set transitionSounds(bool v) => _audioHandler.transitionSounds = v;
   List<Song> get queue => _audioHandler.songQueue;
   int get currentIndex => _audioHandler.currentIndex;
   TrackRepeatMode get repeatMode => _audioHandler.repeatMode;

@@ -80,6 +80,10 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   // ─── Crossfade ──────────────────────────────────────────────
   /// Seconds of overlap between songs (0 = off). Set from Settings.
   int crossfadeSeconds = 6;
+
+  /// Riser / impact sound effects on transitions (off by default: they
+  /// were louder than the music).
+  bool transitionSounds = false;
   bool _crossfading = false;
   Timer? _fadeTimer;
   int? _preloadedIndex;
@@ -353,17 +357,14 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     _fadeTimer?.cancel();
     _fadeTimer = Timer.periodic(const Duration(milliseconds: 40), (t) {
       final p = (DateTime.now().difference(start).inMilliseconds / totalMs).clamp(0.0, 1.0);
-      if (bassSwap) {
-        _setLevel(incoming, min(1.0, p * 2));
-        _setLevel(outgoing, p < 0.5 ? 1.0 : 1 - (p - 0.5) * 2);
-        if (!swapped && p >= 0.5) {
-          swapped = true;
-          unawaited(_setLows(outgoing, -15));
-          unawaited(_setLows(incoming, 0));
-        }
-      } else {
-        _setLevel(incoming, p);
-        _setLevel(outgoing, 1 - p);
+      // Equal-power curves: the total loudness stays the same all the way
+      // through (a straight line dips, a faster one bumps up in the middle).
+      _setLevel(incoming, sin(p * pi / 2));
+      _setLevel(outgoing, cos(p * pi / 2));
+      if (bassSwap && !swapped && p >= 0.5) {
+        swapped = true;
+        unawaited(_setLows(outgoing, -15));
+        unawaited(_setLows(incoming, 0));
       }
       if (p >= 1) {
         t.cancel();
@@ -380,7 +381,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> _effectThenDrop(Duration remaining, TransitionStyle style) async {
     final outgoing = _player;
     final totalMs = max(300, remaining.inMilliseconds - 260); // finish just before the song ends
-    if (style == TransitionStyle.riser) unawaited(_playFx(await TransitionFx.riser(), 0.55));
+    if (style == TransitionStyle.riser && transitionSounds) unawaited(_playFx(await TransitionFx.riser(), 0.18));
     if (!_crossfading) return; // cancelled meanwhile
     var lowsCut = 0;
     final start = DateTime.now();
@@ -420,7 +421,9 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
         if (!_crossfading) return;
         final (old, _) = _swapToNext(startVolume: 1);
         _finishOutgoing(old);
-        if (style != TransitionStyle.tapeStop) unawaited(_playFx(await TransitionFx.impact(), 0.7));
+        if (style != TransitionStyle.tapeStop && transitionSounds) {
+          unawaited(_playFx(await TransitionFx.impact(), 0.2));
+        }
         _crossfading = false;
       }
     });

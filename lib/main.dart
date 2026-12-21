@@ -99,6 +99,7 @@ Future<void> _initAudioService() async {
       final style = prefs.getString('transition_style');
       audioHandler.transitionStyle = TransitionStyle.values
           .firstWhere((s) => s.name == style, orElse: () => TransitionStyle.crossfade);
+      audioHandler.transitionSounds = prefs.getBool('transition_sounds') ?? false;
     } catch (_) {}
 
     await audioHandler.restoreModes(); // shuffle / repeat as you left them

@@ -702,6 +702,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           if (current == TransitionStyle.crossfade || current == TransitionStyle.djMix)
             Text('Uses the Crossfade length above (DJ mix: at least 8 s).',
                 style: AppTextStyles.bodySmallSecondary),
+          if (current == TransitionStyle.riser || current == TransitionStyle.chop ||
+              current == TransitionStyle.surprise)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: audio.transitionSounds,
+              title: Text('Transition sounds', style: AppTextStyles.bodyMedium),
+              subtitle: Text('Quiet whoosh and hit between songs', style: AppTextStyles.bodySmallSecondary),
+              onChanged: (v) async {
+                setState(() => audio.transitionSounds = v);
+                final prefs = await SharedPreferences.getInstance();
+                await prefs.setBool('transition_sounds', v);
+              },
+            ),
         ],
       ),
     );
