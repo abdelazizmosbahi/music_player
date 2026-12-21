@@ -1,3 +1,5 @@
+import '../lyrics_find/lyrics_find.dart';
+import '../../services/app_features.dart';
 import '../../core/utils/plural.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -120,6 +122,19 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               ),
             ),
           ),
+          if (ref.watch(featureProvider(Feature.lyricsFind)))
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: TextButton.icon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => LyricsFindScreen(initial: _query.trim()))),
+                  icon: const Icon(Icons.format_quote_rounded, size: 18),
+                  label: Text(_query.trim().isEmpty ? 'Find a song by a line of its lyrics' : 'Search lyrics for "${_query.trim()}"'),
+                ),
+              ),
+            ),
 
           // Content
           Expanded(

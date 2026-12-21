@@ -108,6 +108,23 @@ class LyricsService {
     });
   }
 
+  /// Lyrics already saved for [song] (tag, .lrc or app storage) — no web,
+  /// no memory cache. Used to build the lyrics search index.
+  static Future<LyricsData?> savedOnly(Song song) async {
+    try {
+      final embedded = await NativeBridge.readEmbeddedLyrics(song.filePath);
+      if (embedded != null && embedded.trim().isNotEmpty) return LyricsData.fromText(embedded, LyricsSource.embedded);
+      final lrc = await _readSidecar(song.filePath);
+      if (lrc != null) return LyricsData.fromText(lrc, LyricsSource.lrcFile);
+      final stored = await _readAppStorage(song.id);
+      if (stored != null) return LyricsData.fromText(stored, LyricsSource.appStorage);
+    } catch (_) {}
+    return null;
+  }
+
+  /// Told whenever lyrics are saved (the lyrics search index listens).
+  static void Function(Song song, LyricsData data)? onSaved;
+
   Future<LyricsData> _load(Song song, bool allowOnline) async {
     _log('load "${song.title}" by "${song.artist}" (${song.duration.inSeconds}s) ${song.filePath}');
     // 1. Embedded tag
@@ -193,6 +210,7 @@ class LyricsService {
   }) async {
     final text = data.toText().trim();
     String? error;
+    onSaved?.call(song, data);
 
     var canWrite = await hasFileWriteAccess();
     if (!canWrite && requestPermission) {

@@ -113,6 +113,17 @@ object LockScreenWatcher {
  */
 class MainActivity : AudioServiceActivity() {
     private val nightFx = HashMap<Int, DynamicsProcessing>()
+    private var speechResult: MethodChannel.Result? = null
+    private val SPEECH_REQUEST = 4711
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != SPEECH_REQUEST) return
+        val texts = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+        speechResult?.success(if (resultCode == RESULT_OK) texts else null)
+        speechResult = null
+    }
 
 
     private val io = Executors.newSingleThreadExecutor()
@@ -492,6 +503,25 @@ class MainActivity : AudioServiceActivity() {
                     }
 
                     "btAudioDevices" -> result.success(btAudioNames())
+
+                    // Find by lyrics: the phone's own speech dialog (listens only while open).
+                    "recognizeSpeech" -> {
+                        val i = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say a line of the song")
+                            putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                        }
+                        try {
+                            speechResult?.success(null)
+                            speechResult = result
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(i, SPEECH_REQUEST)
+                        } catch (e: Exception) {
+                            speechResult = null
+                            result.success(null) // no speech service on this phone
+                        }
+                    }
 
                     "setKeepScreenOn" -> {
                         val enabled = call.argument<Boolean>("enabled") ?: false
