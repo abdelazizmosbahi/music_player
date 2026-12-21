@@ -69,18 +69,28 @@ class QueueScreen extends ConsumerWidget {
                     return Dismissible(
                       key: ValueKey('q_${song.id}_$qi'),
                       direction: DismissDirection.endToStart,
+                      // A long swipe (45 %) and a question: this only takes
+                      // the song out of the queue, the file stays.
+                      dismissThresholds: const {DismissDirection.endToStart: 0.45},
+                      confirmDismiss: (_) => _confirmRemove(context, song.title),
                       onDismissed: (_) => audio.removeFromQueue(qi),
                       background: Container(
                         alignment: Alignment.centerRight,
                         padding: const EdgeInsets.only(right: 20),
-                        color: AppColors.error.withValues(alpha: 0.85),
-                        child: const Icon(Icons.delete_rounded, color: Colors.white),
+                        color: AppColors.card,
+                        child: const Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                          Text('Remove from queue', style: TextStyle(color: AppColors.textSecondary)),
+                          SizedBox(width: 10),
+                          Icon(Icons.playlist_remove_rounded, color: AppColors.textSecondary),
+                        ]),
                       ),
                       child: _QueueRow(
                         song: song,
                         dragIndex: i,
                         onTap: () => audio.handler.skipToQueueItem(qi),
-                        onRemove: () => audio.removeFromQueue(qi),
+                        onRemove: () async {
+                          if (await _confirmRemove(context, song.title)) audio.removeFromQueue(qi);
+                        },
                       ),
                     );
                   },
@@ -211,4 +221,22 @@ class _QueueRow extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// "Remove *title* from queue?" Only the queue changes, never the file.
+Future<bool> _confirmRemove(BuildContext context, String title) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (d) => AlertDialog(
+      backgroundColor: AppColors.card,
+      title: Text('Remove "$title" from queue?'),
+      content: const Text('The song stays on your phone and in your library.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Remove')),
+      ],
+    ),
+  );
+  return ok == true;
 }
