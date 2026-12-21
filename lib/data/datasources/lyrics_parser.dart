@@ -2,7 +2,20 @@ import 'dart:io';
 import '../models/lyric_line.dart';
 
 class LrcParser {
-  static final _timestampRegex = RegExp(r'\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]');
+  // [mm:ss.xx], and [h:mm:ss.xx] for mixes over an hour.
+  static final _timestampRegex = RegExp(r'\[(?:(\d{1,2}):(?=\d{1,2}:))?(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]');
+  static final _lwMeta = RegExp(r'^\[lw:([a-z_-]+)=(.*)\]$');
+
+  static bool isMetaLine(String line) => _lwMeta.hasMatch(line.trim());
+
+  /// LocalWave's own `[lw:key=value]` lines.
+  static Map<String, String> parseMeta(String text) => {
+        for (final l in text.replaceAll('\r', '').split('\n'))
+          if (_lwMeta.firstMatch(l.trim()) case final m?) m.group(1)!: m.group(2)!,
+      };
+
+  static String metaToText(Map<String, String> meta) =>
+      meta.entries.map((e) => '[lw:${e.key}=${e.value.replaceAll('\n', ' ')}]\n').join();
   static final _wordTimestampRegex = RegExp(r'<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>');
   static final _metaRegex =
       RegExp(r'^\[(ar|ti|al|au|by|length|offset|re|ve|tool|#):(.*)\]$', caseSensitive: false);
@@ -36,6 +49,7 @@ class LrcParser {
       final line = raw.trim();
       if (line.isEmpty) continue;
 
+      if (isMetaLine(line)) continue;
       final meta = _metaRegex.firstMatch(line);
       if (meta != null) {
         if (meta.group(1)!.toLowerCase() == 'offset') {
@@ -47,6 +61,11 @@ class LrcParser {
       // Collect leading timestamps: [00:12.00][01:30.00]text
       final stamps = <Duration>[];
       var rest = line;
+      // Tolerate a few stray characters before the first time ("I[00:00.00]").
+      final first = _timestampRegex.firstMatch(rest);
+      if (first != null && first.start > 0 && first.start <= 3 && !rest.substring(0, first.start).contains('[')) {
+        rest = rest.substring(first.start);
+      }
       while (true) {
         final m = _timestampRegex.matchAsPrefix(rest);
         if (m == null) break;
@@ -74,9 +93,10 @@ class LrcParser {
   }
 
   static Duration _parseTimestamp(Match match) {
-    final minutes = int.parse(match.group(1)!);
-    final seconds = int.parse(match.group(2)!);
-    final frac = match.group(3);
+    final hours = int.tryParse(match.group(1) ?? '') ?? 0;
+    final minutes = int.parse(match.group(2)!) + hours * 60;
+    final seconds = int.parse(match.group(3)!);
+    final frac = match.group(4);
     var ms = 0;
     if (frac != null) {
       ms = int.parse(frac.padRight(3, '0').substring(0, 3));

@@ -1,3 +1,4 @@
+import 'features/lyrics/lyric_scenes.dart' show loadCalmLyricEffects;
 import 'shared_widgets/alphabet_song_list.dart' show loadAlphabetStyle;
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit_config.dart';
 import 'services/trash_service.dart';
@@ -53,6 +54,7 @@ Future<void> main() async {
   unawaited(TrashService.instance.purgeOld()); // over 30 days in the Trash
   await LoudnessService.instance.load();
   unawaited(loadAlphabetStyle());
+  unawaited(loadCalmLyricEffects());
   // FFmpeg keeps every past run's logs in memory: keep only a few.
   unawaited(FFmpegKitConfig.setSessionHistorySize(3));
   AutoRescan.instance.start();

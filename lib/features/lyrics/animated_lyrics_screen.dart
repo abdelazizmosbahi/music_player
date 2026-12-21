@@ -1,107 +1,26 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../data/models/lyrics_data.dart';
+import '../../data/models/song.dart';
 import '../../providers/media_provider.dart';
+import '../../services/lyrics_service.dart';
 import '../../services/visualizer_service.dart';
 import '../../shared_widgets/marquee_text.dart';
 import '../player_theme/player_theme.dart';
-import 'lyric_text.dart';
+import 'cover_color.dart';
+import 'lyric_scenes.dart';
 
-/// How a line enters (and moves while it is on screen).
-enum _Motion { riseUp, dropDown, slideAway, comeBack, zoomIn, spinIn, shake, heartbeat }
-
-const _motionWords = <_Motion, List<String>>{
-  _Motion.riseUp: ['up', 'high', 'higher', 'fly', 'flying', 'rise', 'sky', 'heaven', 'above', 'float', 'top', 'moon', 'stars', 'star'],
-  _Motion.dropDown: ['down', 'fall', 'falling', 'fell', 'low', 'drown', 'rain', 'raining', 'cry', 'crying', 'tears', 'sink', 'ground', 'floor'],
-  _Motion.slideAway: ['go', 'gone', 'away', 'leave', 'leaving', 'left', 'run', 'running', 'goodbye', 'bye', 'escape'],
-  _Motion.comeBack: ['come', 'back', 'return', 'here', 'closer', 'coming', 'stay', 'right'],
-  _Motion.heartbeat: ['love', 'lover', 'loving', 'heart', 'kiss', 'baby', 'babe', 'hold', 'need', 'mine'],
-  _Motion.shake: ['fire', 'burn', 'burning', 'crazy', 'wild', 'boom', 'bang', 'shake', 'loud', 'scream', 'mad', 'lit'],
-  _Motion.spinIn: ['world', 'around', 'spin', 'spinning', 'turn', 'round', 'forever', 'again', 'circle', 'dizzy'],
-};
-
-/// Keyword → emoji, and whether it rises (true) or falls (false).
-const _emojiFor = <String, (String, bool)>{
-  'love': ('❤️', true), 'lover': ('❤️', true), 'loving': ('❤️', true), 'heart': ('💖', true),
-  'broken': ('💔', false), 'kiss': ('💋', true), 'baby': ('💕', true), 'babe': ('💕', true),
-  'fire': ('🔥', true), 'burn': ('🔥', true), 'burning': ('🔥', true), 'hot': ('🔥', true), 'lit': ('🔥', true),
-  'money': ('💸', false), 'cash': ('💸', false), 'rich': ('💰', false), 'paid': ('💸', false),
-  'diamond': ('💎', true), 'diamonds': ('💎', true), 'ice': ('💎', true), 'gold': ('🥇', true),
-  'rain': ('🌧️', false), 'raining': ('🌧️', false), 'cry': ('😢', false), 'crying': ('😢', false), 'tears': ('💧', false),
-  'night': ('🌙', true), 'tonight': ('🌙', true), 'moon': ('🌙', true), 'sun': ('☀️', true), 'sunshine': ('☀️', true),
-  'star': ('⭐', true), 'stars': ('⭐', true), 'sky': ('☁️', true), 'fly': ('🕊️', true), 'high': ('🚀', true),
-  'heaven': ('😇', true), 'angel': ('😇', true), 'god': ('🙏', true), 'pray': ('🙏', true),
-  'dance': ('💃', true), 'dancing': ('🕺', true), 'party': ('🎉', true), 'drink': ('🥂', true),
-  'smoke': ('💨', true), 'peaches': ('🍑', true), 'crown': ('👑', true), 'king': ('👑', true), 'queen': ('👑', true),
-  'car': ('🏎️', true), 'ride': ('🏎️', true), 'ocean': ('🌊', true), 'sea': ('🌊', true), 'wave': ('🌊', true),
-  'rose': ('🌹', false), 'roses': ('🌹', false), 'flower': ('🌸', false), 'ghost': ('👻', true), 'devil': ('😈', true),
-  'smile': ('😊', true), 'happy': ('😊', true), 'eyes': ('👀', true), 'world': ('🌍', true), 'time': ('⏰', true),
-  'phone': ('📱', true), 'call': ('📱', true), 'music': ('🎵', true), 'song': ('🎶', true), 'sing': ('🎤', true),
-  'beautiful': ('✨', true), 'pretty': ('✨', true), 'crazy': ('🤪', true), 'dead': ('💀', false), 'magic': ('🪄', true),
-  'forever': ('♾️', true), 'peace': ('☮️', true), 'snow': ('❄️', false), 'cold': ('❄️', false),
-};
-
-List<String> _wordsOf(String line) =>
-    line.toLowerCase().replaceAll('’', "'").split(RegExp(r"[^a-z']+")).map((w) => w.replaceAll("'", '')).where((w) => w.isNotEmpty).toList();
-
-_Motion _motionFor(String line, int index) {
-  final words = _wordsOf(line).toSet();
-  for (final m in _Motion.values) {
-    if ((_motionWords[m] ?? const []).any(words.contains)) return m;
-  }
-  const cycle = [_Motion.zoomIn, _Motion.comeBack, _Motion.riseUp, _Motion.slideAway];
-  return cycle[index % cycle.length];
-}
-
-class _Particle {
-  final TextPainter glyph; // laid out once, only painted per frame
-  final double startMs;
-  final double x;
-  final double drift;
-  final double spin;
-  final bool rises;
-  const _Particle(this.glyph, this.startMs, this.x, this.drift, this.spin, this.rises);
-}
-
-/// Floating emojis drawn straight onto a canvas: no widgets rebuilt per frame.
-class _ParticlePainter extends CustomPainter {
-  final List<_Particle> particles;
-  final Stopwatch clock;
-  static const life = 2800.0;
-  _ParticlePainter(this.particles, this.clock, Listenable repaint) : super(repaint: repaint);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final now = clock.elapsedMilliseconds.toDouble();
-    particles.removeWhere((p) => now - p.startMs > life);
-    for (final p in particles) {
-      final k = (now - p.startMs) / life;
-      if (k <= 0) continue;
-      final y = p.rises ? size.height * (0.9 - k * 0.9) : size.height * (-0.05 + k * 0.95);
-      final x = size.width * (p.x + p.drift * k);
-      // Grow in quickly, shrink away at the end (cheaper than per-glyph opacity).
-      final s = k < 0.15 ? k / 0.15 : (k > 0.8 ? (1 - k) / 0.2 : 1.0);
-      canvas.save();
-      canvas.translate(x, y);
-      canvas.rotate(p.spin * k);
-      canvas.scale(s);
-      p.glyph.paint(canvas, Offset(-p.glyph.width / 2, -p.glyph.height / 2));
-      canvas.restore();
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _ParticlePainter old) => false;
-}
-
-/// The animated lyrics "stage" (no background) — used full screen and inside
-/// the lyrics screen when "Animated lyrics" is on in Settings.
+/// The animated lyrics "stage" — used full screen and inside the lyrics
+/// screen when "Animated lyrics" is on in Settings.
 ///
-/// Performance: the widget tree only rebuilds when the LINE changes. Idle
-/// motion (float / shake / heartbeat) is a transform on an already-built line,
-/// and emojis are painted directly by [_ParticlePainter].
+/// Follows the meaning of each verse / chorus (not single words): every
+/// part gets one scene (night city, rain on glass, sunrise…) picked from
+/// its words, crossfading between parts, in the cover's colors. Words
+/// appear with the voice, the scene pulses with the beat and every chorus
+/// comes back a little bigger. Hold the screen to choose a scene yourself.
 class AnimatedLyricsStage extends ConsumerStatefulWidget {
   final LyricsData data;
   const AnimatedLyricsStage({super.key, required this.data});
@@ -110,15 +29,17 @@ class AnimatedLyricsStage extends ConsumerStatefulWidget {
   ConsumerState<AnimatedLyricsStage> createState() => _AnimatedLyricsStageState();
 }
 
-class _AnimatedLyricsStageState extends ConsumerState<AnimatedLyricsStage> with SingleTickerProviderStateMixin {
-  /// Drives idle motion + particle repaints (never calls setState).
+class _AnimatedLyricsStageState extends ConsumerState<AnimatedLyricsStage> with TickerProviderStateMixin {
+  /// Repaints the scene and word reveal (never calls setState).
   late final AnimationController _frame =
       AnimationController(vsync: this, duration: const Duration(seconds: 1))..repeat();
+  late final AnimationController _fade = AnimationController(vsync: this, value: 1);
   final _clock = Stopwatch()..start();
-  final _particles = <_Particle>[];
-  final _glyphs = <String, TextPainter>{};
-  final _rnd = Random();
+  List<LyricPart> _plan = const [];
   int _idx = -2;
+  int _part = -1;
+  Scene? _from;
+  double _lineStart = 0; // clock seconds when the current line started
   double _bass = 0;
   ProviderSubscription<AsyncValue<Duration>>? _posSub;
   ProviderSubscription<AsyncValue<List<double>>>? _vizSub;
@@ -126,13 +47,14 @@ class _AnimatedLyricsStageState extends ConsumerState<AnimatedLyricsStage> with 
   @override
   void initState() {
     super.initState();
+    _replan();
     _posSub = ref.listenManual<AsyncValue<Duration>>(playerPositionProvider, (_, next) {
       final pos = next.valueOrNull;
       if (pos != null) _onPosition(pos);
     }, fireImmediately: true);
     _vizSub = ref.listenManual<AsyncValue<List<double>>>(visualizerProvider, (_, next) {
       final l = next.valueOrNull;
-      if (l != null && l.length >= 5) _bass = l.take(5).reduce((a, b) => a + b) / 5; // no rebuild
+      if (l != null && l.length >= 5) _bass = _bass * 0.6 + 0.4 * (l.take(5).reduce((a, b) => a + b) / 5);
     });
   }
 
@@ -141,16 +63,31 @@ class _AnimatedLyricsStageState extends ConsumerState<AnimatedLyricsStage> with 
     _posSub?.close();
     _vizSub?.close();
     _frame.dispose();
+    _fade.dispose();
     super.dispose();
+  }
+
+  void _replan() {
+    final d = widget.data;
+    _plan = d.synced ? planScenes(d.lines, choices: parseSceneChoices(d.meta['scenes'])) : const [];
   }
 
   @override
   void didUpdateWidget(covariant AnimatedLyricsStage old) {
     super.didUpdateWidget(old);
     if (!identical(old.data, widget.data)) {
+      _replan();
       _idx = -2;
+      _part = -1;
       _onPosition(ref.read(audioServiceProvider).position);
     }
+  }
+
+  int _partOf(int line) {
+    for (var i = _plan.length - 1; i >= 0; i--) {
+      if (line >= _plan[i].firstLine) return i;
+    }
+    return 0;
   }
 
   void _onPosition(Duration pos) {
@@ -166,46 +103,73 @@ class _AnimatedLyricsStageState extends ConsumerState<AnimatedLyricsStage> with 
     }
     if (idx == _idx) return;
     _idx = idx;
-    if (idx >= 0) _spawnFor(lines[idx].text);
+    final into = idx >= 0 ? (pos - lines[idx].timestamp).inMilliseconds / 1000 : 0.0;
+    _lineStart = _clock.elapsedMilliseconds / 1000 - into.clamp(0, 2);
+    final part = _plan.isEmpty ? -1 : _partOf(max(idx, 0));
+    if (part != _part) {
+      _from = _part >= 0 && _part < _plan.length ? _plan[_part].scene : null;
+      _part = part;
+      if (_from != null && _from != _plan[part].scene) {
+        _fade.duration = Duration(milliseconds: calmLyricEffects.value ? 2600 : 1400);
+        _fade.forward(from: 0);
+      } else {
+        _fade.value = 1;
+      }
+    }
     if (mounted) setState(() {}); // the only rebuild: once per line
   }
 
-  TextPainter _glyph(String emoji, double size) {
-    final key = '$emoji@${size.round()}';
-    return _glyphs[key] ??= (TextPainter(
-      text: TextSpan(text: emoji, style: TextStyle(fontSize: size.roundToDouble())),
-      textDirection: TextDirection.ltr,
-    )..layout());
-  }
-
-  void _spawnFor(String line) {
-    final seen = <String>{};
-    final now = _clock.elapsedMilliseconds.toDouble();
-    for (final w in _wordsOf(line)) {
-      final e = _emojiFor[w] ?? (w.endsWith('s') ? _emojiFor[w.substring(0, w.length - 1)] : null);
-      if (e == null || !seen.add(e.$1) || seen.length > 3) continue;
-      final n = 4 + _rnd.nextInt(3);
-      for (var i = 0; i < n; i++) {
-        _particles.add(_Particle(
-          _glyph(e.$1, [30.0, 38.0, 46.0][_rnd.nextInt(3)]),
-          now + i * 90 + seen.length * 150,
-          0.08 + _rnd.nextDouble() * 0.84,
-          (_rnd.nextDouble() - 0.5) * 0.35,
-          (_rnd.nextDouble() - 0.5) * 5,
-          e.$2,
-        ));
-      }
+  Future<void> _chooseScene(Song song) async {
+    if (_part < 0 || _part >= _plan.length) return;
+    final part = _plan[_part];
+    final auto = Scene.forTheme(part.theme);
+    final picked = await showModalBottomSheet<Object>(
+      context: context,
+      backgroundColor: AppColors.card,
+      builder: (c) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(part.chorus ? 'Scene for this chorus' : 'Scene for this part',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.auto_awesome_rounded),
+              title: Text('Automatic (${auto.label})'),
+              trailing: part.manual ? null : const Icon(Icons.check_rounded, color: AppColors.accent),
+              onTap: () => Navigator.pop(c, 'auto'),
+            ),
+            for (final s in Scene.values)
+              ListTile(
+                leading: Icon(s.icon),
+                title: Text(s.label),
+                trailing: part.manual && part.scene == s ? const Icon(Icons.check_rounded, color: AppColors.accent) : null,
+                onTap: () => Navigator.pop(c, s),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final choices = parseSceneChoices(widget.data.meta['scenes']);
+    final key = part.start.inMilliseconds;
+    if (picked is Scene) {
+      choices[key] = picked;
+    } else {
+      choices.remove(key);
     }
-    // Keep it light even on very emoji-heavy lines.
-    if (_particles.length > 24) _particles.removeRange(0, _particles.length - 24);
-  }
-
-  String? _mainEmoji(String line) {
-    for (final w in _wordsOf(line)) {
-      final e = _emojiFor[w];
-      if (e != null) return e.$1;
-    }
-    return null;
+    final data = widget.data.withMeta('scenes', choices.isEmpty ? null : sceneChoicesToText(choices));
+    final scene = picked is Scene ? picked : auto;
+    setState(() {
+      _from = part.scene;
+      _plan = [
+        for (var i = 0; i < _plan.length; i++) i == _part ? _plan[i].withScene(scene, manual: picked is Scene) : _plan[i],
+      ];
+      _fade.forward(from: 0);
+    });
+    // Saved with the lyrics (in the song file when possible).
+    await LyricsService.instance.save(song, data, requestPermission: false);
   }
 
   @override
@@ -217,143 +181,125 @@ class _AnimatedLyricsStageState extends ConsumerState<AnimatedLyricsStage> with 
             textAlign: TextAlign.center, style: AppTextStyles.bodyLarge.copyWith(color: Colors.white70)),
       );
     }
+    final song = ref.watch(currentSongProvider).valueOrNull;
+    final base = (song == null ? null : ref.watch(coverColorProvider(song)).valueOrNull) ??
+        HSLColor.fromAHSL(1, ((song?.title ?? '').hashCode % 360).abs().toDouble(), 0.5, 0.35).toColor();
+    final hsl = HSLColor.fromColor(base);
+    final second = hsl.withHue((hsl.hue + 40) % 360).toColor();
     final idx = _idx;
-    final text = idx >= 0 && idx < data.lines.length ? data.lines[idx].text : '';
-    final motion = _motionFor(text, max(idx, 0));
-    final next = idx + 1 < data.lines.length ? data.lines[idx + 1].text : null;
-    final emoji = _mainEmoji(text);
+    final lines = data.lines;
+    final text = idx >= 0 && idx < lines.length ? lines[idx].text : '';
+    final next = idx + 1 < lines.length ? lines[idx + 1].text : null;
+    final part = _part >= 0 && _part < _plan.length ? _plan[_part] : null;
+    final scene = part?.scene ?? Scene.calmWaves;
+    final energy = part == null || !part.chorus ? 0.0 : 1.0 + min(part.repeat, 3) * 0.5;
+    // Line length → how fast its words appear.
+    final lineSecs = idx >= 0 && idx + 1 < lines.length
+        ? ((lines[idx + 1].timestamp - lines[idx].timestamp).inMilliseconds / 1000).clamp(0.8, 8.0)
+        : 3.0;
+    final words = text.isEmpty ? const ['♪'] : text.split(RegExp(r'\s+'));
+    final revealSecs = min(lineSecs * 0.75, words.length * 0.38);
+    final fontSize = 34.0 * (part?.chorus == true ? 1.1 + min(part!.repeat, 3) * 0.06 : 1.0);
 
-    // Built once per line; the idle motion below only transforms it.
-    final lineText = DefaultTextStyle(
-      textAlign: TextAlign.center,
-      style: TextStyle(
-        fontSize: 38,
-        height: 1.15,
-        fontWeight: FontWeight.w900,
-        color: Colors.white,
-        shadows: [Shadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 8, offset: const Offset(0, 3))],
-      ),
-      child: LyricText(text.isEmpty ? '♪' : text, align: TextAlign.center, maxLines: 5),
-    );
-
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: RepaintBoundary(
-            child: CustomPaint(painter: _ParticlePainter(_particles, _clock, _frame)),
-          ),
-        ),
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  height: 64,
-                  child: emoji == null
-                      ? null
-                      : TweenAnimationBuilder<double>(
-                          key: ValueKey('emoji_$idx'),
-                          tween: Tween(begin: 0, end: 1),
-                          duration: const Duration(milliseconds: 700),
-                          curve: Curves.elasticOut,
-                          builder: (_, v, child) => Transform.rotate(
-                            angle: (1 - v) * -0.8,
-                            child: Transform.scale(scale: v, child: child),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: song == null ? null : () => _chooseScene(song),
+      child: ValueListenableBuilder<bool>(
+        valueListenable: calmLyricEffects,
+        builder: (context, calm, _) => AnimatedBuilder(
+          animation: _frame,
+          builder: (context, _) {
+            final t = _clock.elapsedMilliseconds / 1000;
+            final beat = calm ? 0.0 : _bass.clamp(0.0, 1.0);
+            final f = Curves.easeInOut.transform(_fade.value);
+            // Gentle camera drift (none with calm effects).
+            final cam = calm ? 1.0 : 1.06 + sin(t * 0.15) * 0.02 + beat * 0.015;
+            final sceneLayer = Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.translationValues(calm ? 0 : sin(t * 0.11) * 10, calm ? 0 : cos(t * 0.09) * 8, 0)
+                ..scale(cam, cam),
+              child: Stack(fit: StackFit.expand, children: [
+                if (_from != null && f < 1)
+                  CustomPaint(
+                    painter: ScenePainter(
+                        scene: _from!, t: calm ? t * 0.5 : t, beat: beat, energy: energy, a: base, b: second, opacity: 1),
+                  ),
+                CustomPaint(
+                  painter: ScenePainter(
+                      scene: scene, t: calm ? t * 0.5 : t, beat: beat, energy: energy, a: base, b: second, opacity: f),
+                ),
+              ]),
+            );
+            final shown = ((t - _lineStart) / max(revealSecs, 0.01) * words.length).clamp(0.0, words.length.toDouble());
+            final pulse = calm ? 1.0 : 1 + beat * 0.05;
+            return Stack(fit: StackFit.expand, children: [
+              RepaintBoundary(child: ClipRect(child: sceneLayer)),
+              // Keeps the words readable on bright scenes.
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(radius: 0.9, colors: [Color(0x66000000), Color(0x11000000)]),
+                ),
+              ),
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Transform.scale(
+                      scale: pulse,
+                      child: RichText(
+                        textAlign: TextAlign.center,
+                        maxLines: 5,
+                        text: TextSpan(
+                          style: TextStyle(
+                            fontSize: fontSize,
+                            height: 1.18,
+                            fontWeight: FontWeight.w900,
+                            shadows: const [Shadow(color: Colors.black54, blurRadius: 10, offset: Offset(0, 3))],
                           ),
-                          child: Text(emoji, style: const TextStyle(fontSize: 48)),
+                          children: [
+                            for (var i = 0; i < words.length; i++)
+                              TextSpan(
+                                text: i == 0 ? words[i] : ' ${words[i]}',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: (0.18 + 0.82 * (shown - i).clamp(0.0, 1.0))),
+                                ),
+                              ),
+                          ],
                         ),
+                      ),
+                    ),
+                    const SizedBox(height: 36),
+                    if (next != null)
+                      Text(
+                        next.isEmpty ? '♪' : next,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.bodyLarge.copyWith(color: Colors.white38),
+                      ),
+                  ]),
                 ),
-                const SizedBox(height: 12),
-                RepaintBoundary(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 600),
-                    switchInCurve: motion == _Motion.dropDown ? Curves.bounceOut : Curves.easeOutBack,
-                    switchOutCurve: Curves.easeIn,
-                    transitionBuilder: (child, anim) {
-                      final key = child.key;
-                      final childIdx = key is ValueKey<String> ? _idxForKey(key) : idx;
-                      final m = _motionFor(_textAt(childIdx), max(childIdx, 0));
-                      return _transition(m, anim, childIdx == idx, child);
-                    },
-                    layoutBuilder: (current, previous) => Stack(
-                      alignment: Alignment.center,
-                      children: [...previous, if (current != null) current],
-                    ),
-                    child: AnimatedBuilder(
-                      key: ValueKey('line_$idx'),
-                      animation: _frame,
-                      child: lineText,
-                      builder: (_, child) {
-                        final t = _clock.elapsedMilliseconds / 1000;
-                        var dx = 0.0, scale = 1.0 + _bass * 0.04;
-                        final dy = sin(t * 1.6) * 6;
-                        if (motion == _Motion.shake) dx = sin(t * 38) * (2 + _bass * 5);
-                        if (motion == _Motion.heartbeat) {
-                          scale *= 1 + 0.06 * pow(max(0.0, sin(t * 2 * pi * 1.2)), 8);
-                        }
-                        return Transform(
-                          alignment: Alignment.center,
-                          transform: Matrix4.translationValues(dx, dy, 0)..scale(scale, scale),
-                          child: child,
-                        );
-                      },
-                    ),
+              ),
+              if (part != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 24,
+                  child: Opacity(
+                    opacity: 0.55,
+                    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Icon(scene.icon, size: 14, color: Colors.white70),
+                      const SizedBox(width: 6),
+                      Text('${scene.label}${part.chorus ? ' · chorus' : ''} · hold to change',
+                          style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    ]),
                   ),
                 ),
-                const SizedBox(height: 36),
-                if (next != null)
-                  Text(
-                    next.isEmpty ? '♪' : next,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.bodyLarge.copyWith(color: Colors.white38),
-                  ),
-              ],
-            ),
-          ),
+            ]);
+          },
         ),
-      ],
+      ),
     );
-  }
-
-  String _textAt(int i) {
-    final lines = widget.data.lines;
-    return i >= 0 && i < lines.length ? lines[i].text : '';
-  }
-
-  int _idxForKey(ValueKey<String> key) => int.tryParse(key.value.replaceFirst('line_', '')) ?? 0;
-
-  /// Entering lines come in according to their motion; leaving lines exit the
-  /// matching way (e.g. "go away" leaves to the left, "fall" drops down).
-  Widget _transition(_Motion m, Animation<double> a, bool incoming, Widget child) {
-    final fade = FadeTransition(opacity: a, child: child);
-    Offset from;
-    switch (m) {
-      case _Motion.riseUp:
-        from = incoming ? const Offset(0, 0.9) : const Offset(0, -0.9);
-      case _Motion.dropDown:
-        from = incoming ? const Offset(0, -1.1) : const Offset(0, 1.0);
-      case _Motion.slideAway:
-        from = incoming ? const Offset(1.2, 0) : const Offset(-1.2, 0);
-      case _Motion.comeBack:
-        from = incoming ? const Offset(-1.2, 0) : const Offset(1.2, 0);
-      case _Motion.zoomIn:
-      case _Motion.heartbeat:
-      case _Motion.shake:
-        return ScaleTransition(
-          scale: Tween<double>(begin: incoming ? 0.2 : 1.5, end: 1).animate(a),
-          child: fade,
-        );
-      case _Motion.spinIn:
-        return RotationTransition(
-          turns: Tween<double>(begin: incoming ? -0.35 : 0.35, end: 0).animate(a),
-          child: ScaleTransition(scale: Tween<double>(begin: 0.3, end: 1).animate(a), child: fade),
-        );
-    }
-    return SlideTransition(position: Tween<Offset>(begin: from, end: Offset.zero).animate(a), child: fade);
   }
 }
 

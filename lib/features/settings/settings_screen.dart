@@ -1,3 +1,4 @@
+import '../lyrics/lyric_scenes.dart' show calmLyricEffects, setCalmLyricEffects;
 import '../../shared_widgets/alphabet_song_list.dart' show alphabetDial, setAlphabetDial;
 import '../health/health_check_screen.dart';
 import '../../services/loudness_service.dart';
@@ -491,11 +492,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
       _buildSwitchTile(
         title: 'Animated lyrics',
-        subtitle: 'Lines move in with the meaning of the words (float up, fall, slide, spin, beat) '
-            'and emojis fly around. Off: the classic scrolling lyrics.',
+        subtitle: 'Each verse and chorus gets a scene that follows what it is about (love, '
+            'heartbreak, party, night…), in the cover\'s colors. Hold the lyrics to pick a scene. '
+            'Off: the classic scrolling lyrics.',
         value: s.animatedLyrics,
         onChanged: (v) => n.update(s.copyWith(animatedLyrics: v)),
       ),
+      if (s.animatedLyrics)
+        ValueListenableBuilder<bool>(
+          valueListenable: calmLyricEffects,
+          builder: (context, calm, _) => _buildSwitchTile(
+            title: 'Calm effects',
+            subtitle: 'No camera movement or beat pulse, slower fades',
+            value: calm,
+            onChanged: setCalmLyricEffects,
+          ),
+        ),
       _buildSwitchTile(
         title: 'Auto-sync lyrics',
         subtitle: 'Times plain lyrics by listening to the song on your phone, so they match '
