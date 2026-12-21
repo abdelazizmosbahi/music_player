@@ -85,10 +85,19 @@ class SongStore {
   static Future<void> renamePath(String from, String to) async {
     for (final s in _stores.values) {
       await s.load();
+      var changed = false;
       if (s._data.containsKey(from)) {
         s._data[to] = s._data.remove(from);
-        await s._save();
+        changed = true;
       }
+      // Paths one level down too (e.g. the second song of a saved transition).
+      for (final v in s._data.values) {
+        if (v is Map && v.containsKey(from)) {
+          v[to] = v.remove(from);
+          changed = true;
+        }
+      }
+      if (changed) await s._save();
     }
   }
 
