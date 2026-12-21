@@ -1,3 +1,5 @@
+import '../../shared_widgets/letter_bar.dart' show AutoHideOnScroll;
+import '../../shared_widgets/alphabet_song_list.dart';
 import '../../core/back_dispatcher.dart';
 import '../../shared_widgets/song_selection.dart';
 import '../../data/models/song.dart';
@@ -29,8 +31,30 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
+/// Where Home's "All Songs" list starts, and each row's letter (for the A–Z bar).
+class _HomeIndex {
+  double start = 0;
+  List<String> rowLetters = const [];
+}
+
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _scroll = ScrollController();
+  final _index = _HomeIndex();
+  final _drag = ValueNotifier<String?>(null);
+
+  void _jump(String l) {
+    final i = _index.rowLetters.indexOf(l);
+    if (i < 0 || !_scroll.hasClients) return;
+    final y = _index.start + i * kSongTileHeight;
+    _scroll.jumpTo(y.clamp(0.0, _scroll.position.maxScrollExtent));
+  }
+
+  String? _current() {
+    final rows = _index.rowLetters;
+    if (rows.isEmpty || !_scroll.hasClients) return null;
+    final i = ((_scroll.offset - _index.start) / kSongTileHeight).floor();
+    return rows[i.clamp(0, rows.length - 1)];
+  }
   bool _showTop = false;
   Object? _backToken;
 
@@ -69,7 +93,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       pool: pool,
       child: Stack(
       children: [
-        _HomeContent(controller: _scroll, selection: sel),
+        _HomeContent(controller: _scroll, selection: sel, index: _index),
+        // A–Z bar for the All Songs list (shows while scrolling).
+        if (ref.watch(featureProvider(Feature.homeAllSongs)) && pool.isNotEmpty)
+          Positioned(
+            right: 2,
+            top: 120,
+            bottom: 150,
+            child: AutoHideOnScroll(
+              controller: _scroll,
+              child: ValueListenableBuilder<String?>(
+                valueListenable: _drag,
+                builder: (_, drag, __) => AlphabetBar(
+                  letters: (pool.map((s) => sectionLetter(s.title)).toSet().toList()
+                    ..sort((a, b) => a == '#' ? -1 : (b == '#' ? 1 : a.compareTo(b)))),
+                  active: drag ?? _current(),
+                  onLetter: (l) {
+                    _drag.value = l;
+                    _jump(l);
+                  },
+                  onEnd: () => _drag.value = null,
+                ),
+              ),
+            ),
+          ),
         Positioned(
           right: 16,
           bottom: 96, // above the mini player
@@ -100,7 +147,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 class _HomeContent extends ConsumerWidget {
   final ScrollController controller;
   final SongSelection selection;
-  const _HomeContent({required this.controller, required this.selection});
+  final _HomeIndex index;
+  const _HomeContent({required this.controller, required this.selection, required this.index});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -210,13 +258,19 @@ class _HomeContent extends ConsumerWidget {
 
             // Song list
             allSongsAsync.when(
-              data: (songs) {
-                if (songs.isEmpty) {
+              data: (all) {
+                if (all.isEmpty) {
                   return SliverToBoxAdapter(
                     child: _buildEmptyState(),
                   );
                 }
-                return SliverList(
+                // A–Z by title, rows of a fixed height so the A–Z bar jumps exactly.
+                final songs = sortByTitle(all);
+                index.rowLetters = [for (final s in songs) sectionLetter(s.title)];
+                return SliverLayoutBuilder(builder: (context, c) {
+                  index.start = c.precedingScrollExtent;
+                  return SliverFixedExtentList(
+                  itemExtent: kSongTileHeight,
                   delegate: SliverChildBuilderDelegate(
                     (context, index) {
                       final song = songs[index];
@@ -243,6 +297,7 @@ class _HomeContent extends ConsumerWidget {
                     childCount: songs.length,
                   ),
                 );
+                });
               },
               loading: () => const SliverFillRemaining(
                 child: Center(child: CircularProgressIndicator(color: AppColors.accent)),
