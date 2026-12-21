@@ -149,8 +149,23 @@ String sceneChoicesToText(Map<int, Scene> m) => m.entries.map((e) => '${e.key}=$
 
 /// Splits synced lyrics into verses and choruses and picks a scene for each.
 /// Computed once when the lyrics load.
-List<LyricPart> planScenes(List<LyricLine> lines, {Map<int, Scene> choices = const {}}) {
+List<LyricPart> planScenes(List<LyricLine> lines, {Map<int, Scene> choices = const {}, bool tracklist = false}) {
   if (lines.isEmpty) return const [];
+  if (tracklist) {
+    // A mix: one part (and a new scene) per entry; titles rarely say much,
+    // so unclear entries take turns through the scenes.
+    return [
+      for (var i = 0; i < lines.length; i++)
+        () {
+          final score = scoreText(lines[i].text);
+          final best = score.entries.reduce((a, b) => a.value >= b.value ? a : b);
+          final theme = best.value >= 1 ? best.key : LyricTheme.calm;
+          final auto = best.value >= 1 ? Scene.forTheme(theme) : Scene.values[i % Scene.values.length];
+          final picked = choices[lines[i].timestamp.inMilliseconds];
+          return LyricPart(i, i, lines[i].timestamp, false, 0, theme, picked ?? auto, manual: picked != null);
+        }(),
+    ];
+  }
   // 1. Cut into parts: at section labels ([Chorus], Verse 2:), empty lines,
   //    long pauses, or every 8 lines at most.
   final cuts = <int>[0];

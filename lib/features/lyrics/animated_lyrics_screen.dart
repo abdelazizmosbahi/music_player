@@ -1,3 +1,4 @@
+import '../../services/tracklist_service.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -69,7 +70,12 @@ class _AnimatedLyricsStageState extends ConsumerState<AnimatedLyricsStage> with 
 
   void _replan() {
     final d = widget.data;
-    _plan = d.synced ? planScenes(d.lines, choices: parseSceneChoices(d.meta['scenes'])) : const [];
+    final song = ref.read(currentSongProvider).valueOrNull;
+    final mix = TracklistService.instance.active.value;
+    _plan = d.synced
+        ? planScenes(d.lines,
+            choices: parseSceneChoices(d.meta['scenes']), tracklist: mix != null && mix.songId == song?.id)
+        : const [];
   }
 
   @override

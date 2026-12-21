@@ -1,3 +1,4 @@
+import 'tracklist_bar.dart';
 import '../../services/convert_service.dart';
 import 'swipe_cover.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -419,7 +420,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   Widget _buildProgressBar(Duration position, Duration duration, double progress, audioService) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(32, 0, 32, 0),
-      child: Column(
+      // Mix / set files: one colored block per tracklist entry.
+      child: TracklistBar(
+        songId: ref.watch(currentSongProvider).valueOrNull?.id,
+        position: position,
+        duration: duration,
+        onSeek: (d) => audioService.seek(d),
+        fallback: Column(
         children: [
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
@@ -455,6 +462,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             ),
           ),
         ],
+      ),
       ),
     ).animate().fadeIn(delay: 300.ms, duration: 300.ms);
   }

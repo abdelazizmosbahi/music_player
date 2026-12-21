@@ -60,10 +60,11 @@ class AudioPlayerService {
         final albumArtPath = item.extras?['albumArtPath'] as String?;
         return Song(
           id: id,
-          title: item.title,
+          // Real title / album: on a tracklist the item shows the entry.
+          title: item.extras?['title'] as String? ?? item.title,
           artist: item.extras?['artist'] as String? ?? item.artist ?? 'Unknown',
           version: item.extras?['version'] as String? ?? '',
-          album: item.album ?? 'Unknown',
+          album: item.extras?['album'] as String? ?? item.album ?? 'Unknown',
           duration: item.duration ?? Duration.zero,
           filePath: filePath,
           albumArtPath: albumArtPath,

@@ -74,10 +74,17 @@ class _SwipeCoverState extends ConsumerState<SwipeCover> {
     }
     _swiped = true;
     HapticFeedback.lightImpact();
+    final before = widget.song.id;
     if (page == 0) {
       await audio.skipToPrevious(force: true);
     } else {
       await audio.skipToNext();
+    }
+    // Mix / set files skip inside the same file: slide back to the cover.
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    if (mounted && ref.read(audioServiceProvider).currentSong?.id == before) {
+      _swiped = false;
+      _pc.animateToPage(1, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
     }
   }
 

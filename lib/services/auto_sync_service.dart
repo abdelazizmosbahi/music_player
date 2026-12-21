@@ -1,3 +1,4 @@
+import 'tracklist_service.dart';
 import '../providers/media_provider.dart';
 import 'native_bridge.dart';
 import 'playback_log.dart';
@@ -63,6 +64,8 @@ class AutoSyncService {
   /// under data saver it never triggers the ~140 MB engine download.
   void request(Song song, LyricsData data, {bool force = false, bool background = false}) {
     if (data.isEmpty) return;
+    // Never auto-sync a tracklist (mix / set): its times stay as written.
+    if (data.meta['tracklist'] == '1' || TracklistService.instance.active.value?.songId == song.id) return;
     if (background && LyricsSettingsNotifier.instance.current.dataSaver && !_engineReady) {
       unawaited(_checkEngine());
       return;

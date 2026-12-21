@@ -345,6 +345,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     _preloadedIndex = null;
     _preloadedId = null;
     _lyricLine = null;
+    _chapter = null;
     PlaybackLog.userSeek(); // new song: its position starts over
     PlaybackLog.add('transition → ${_queue[_currentIndex].title}');
     _bind(incoming);
@@ -597,6 +598,25 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Current lyric line shown in the notification instead of the artist.
   String? _lyricLine;
 
+  /// Mix / set files: the current tracklist entry, shown instead of the
+  /// file's own title (notification, lock screen, widget).
+  ({String title, String artist, String album})? _chapter;
+
+  /// Set by the tracklist service: next / previous inside the file.
+  /// Returns false when there is no entry to go to (then the file changes).
+  Future<bool> Function(bool next, bool force)? chapterSkip;
+
+  void setChapter(({String title, String artist, String album})? c) {
+    if (c == _chapter) return;
+    _chapter = c;
+    final song = currentSong;
+    if (song != null) {
+      final item = _songToMediaItem(song, lyricLine: _lyricLine);
+      final d = _player.duration;
+      mediaItem.add(d != null ? item.copyWith(duration: d) : item);
+    }
+  }
+
   /// Converts a Song to a MediaItem for audio_service.
   /// When [lyricLine] is set it replaces the artist line, so the current
   /// lyric appears in the notification shade and on the lock screen.
@@ -607,12 +627,14 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     } else if (song.id.isNotEmpty) {
       artUri = Uri.parse('content://media/external/audio/media/${song.id}/albumart');
     }
-    final showLyric = lyricLine != null && lyricLine.trim().isNotEmpty;
+    final chapter = song.id == currentSong?.id ? _chapter : null;
+    // On a tracklist the "lyrics" are the entry names: show the entry instead.
+    final showLyric = chapter == null && lyricLine != null && lyricLine.trim().isNotEmpty;
     return MediaItem(
       id: song.filePath,
-      title: song.title,
-      artist: showLyric ? lyricLine : song.artist,
-      album: song.album,
+      title: chapter?.title ?? song.title,
+      artist: chapter?.artist ?? (showLyric ? lyricLine : song.artist),
+      album: chapter?.album ?? song.album,
       duration: song.duration,
       artUri: artUri,
       extras: {
@@ -620,6 +642,8 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
         'filePath': song.filePath,
         'albumArtPath': song.albumArtPath,
         'artist': song.artist,
+        'title': song.title,
+        'album': song.album,
         'version': song.version,
         'genre': song.genre,
         'year': song.year,
@@ -797,6 +821,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   /// User pressed next: always moves on (repeat-one only loops on completion).
   @override
   Future<void> skipToNext() async {
+    if (await chapterSkip?.call(true, false) ?? false) return;
     final next = _nextIndex(wrap: true);
     if (next == null) return;
     _currentIndex = next;
@@ -806,6 +831,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> skipToPrevious({bool force = false}) async {
     // [force] (swiping the cover): always go to the previous song.
+    if (await chapterSkip?.call(false, force) ?? false) return;
     if (!force && _player.position > const Duration(seconds: 3)) {
       await _player.seek(Duration.zero);
       return;
@@ -902,6 +928,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     final token = ++_loadToken;
     final song = _queue[_currentIndex];
     _lyricLine = null;
+    _chapter = null;
     mediaItem.add(_songToMediaItem(song));
     _refreshState();
 

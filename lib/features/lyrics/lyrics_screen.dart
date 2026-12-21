@@ -1,3 +1,5 @@
+import 'tracklist_sheet.dart';
+import '../../services/tracklist_service.dart';
 import '../../shared_widgets/marquee_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -271,6 +273,11 @@ class _TopBar extends ConsumerWidget {
   final LyricsData data;
   const _TopBar({required this.song, required this.data});
 
+  bool get _tracklist {
+    final t = TracklistService.instance.active.value;
+    return t != null && t.songId == song?.id;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Padding(
@@ -304,7 +311,16 @@ class _TopBar extends ConsumerWidget {
               _item('edit', Icons.edit_rounded, data.isEmpty ? 'Write lyrics' : 'Edit lyrics'),
               if (data.isNotEmpty) _item('sync', Icons.timer_rounded, data.synced ? 'Re-sync line by line' : 'Sync timing'),
               if (data.synced) _item('offset', Icons.tune_rounded, 'Adjust timing (shift all)'),
-              if (data.isNotEmpty) _item('autosync', Icons.graphic_eq_rounded, data.synced ? 'Auto-sync again' : 'Auto-sync now'),
+              // Never auto-sync a tracklist: its times stay as written.
+              if (data.isNotEmpty && !_tracklist)
+                _item('autosync', Icons.graphic_eq_rounded, data.synced ? 'Auto-sync again' : 'Auto-sync now'),
+              if (_tracklist) _item('tracklist', Icons.queue_music_rounded, 'Tracklist'),
+              if (data.synced)
+                CheckedPopupMenuItem<String>(
+                  value: 'treat',
+                  checked: _tracklist,
+                  child: const Text('Treat as tracklist'),
+                ),
               if (data.isNotEmpty && data.synced) _item('animated', Icons.auto_awesome_rounded, 'Animated lyrics'),
               _item('search', Icons.search_rounded, 'Search online'),
               if (data.isNotEmpty && !data.isSavedToFile)
@@ -345,6 +361,12 @@ class _TopBar extends ConsumerWidget {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Auto-sync started — listening to the song (about 1–2 minutes)…'),
         ));
+        break;
+      case 'tracklist':
+        showTracklistSheet(context, s);
+        break;
+      case 'treat':
+        await setTreatAsTracklist(context, s, data, !_tracklist);
         break;
       case 'animated':
         Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AnimatedLyricsScreen()));

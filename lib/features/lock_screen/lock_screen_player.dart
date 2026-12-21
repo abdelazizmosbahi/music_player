@@ -1,3 +1,4 @@
+import '../now_playing/tracklist_bar.dart';
 import '../../shared_widgets/marquee_text.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -186,6 +187,13 @@ class _LockControls extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
         children: [
+          TracklistBar(
+            songId: ref.watch(currentSongProvider).valueOrNull?.id,
+            position: pos,
+            duration: dur,
+            onSeek: audio.seek,
+            light: true,
+            fallback: Column(children: [
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 3,
@@ -212,6 +220,8 @@ class _LockControls extends ConsumerWidget {
                     style: AppTextStyles.bodySmall.copyWith(color: Colors.white70)),
               ],
             ),
+          ),
+            ]),
           ),
           // Gap so dragging the seek bar doesn't hit previous/next.
           const SizedBox(height: 16),

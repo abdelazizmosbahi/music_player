@@ -1,3 +1,4 @@
+import 'services/tracklist_service.dart';
 import 'features/lyrics/lyric_scenes.dart' show loadCalmLyricEffects;
 import 'shared_widgets/alphabet_song_list.dart' show loadAlphabetStyle;
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit_config.dart';
@@ -118,6 +119,8 @@ Future<void> _initAudioService() async {
 
     // Current lyric line in the notification + lock screen.
     LockScreenLyrics(audioHandler).start();
+    // Mix / set files: skip and show per tracklist entry.
+    TracklistService.instance.start(audioHandler);
     // Full-screen player over the lock screen.
     LockScreenPlayerController.init(audioHandler);
     // Floating vinyl bubble over other apps.
