@@ -24,6 +24,8 @@ enum Feature {
       Icons.account_tree_rounded, 'Player'),
   eraMode('Era mode', 'Each album era gets its own colors, font and moving background (Calm effects keeps it still)',
       Icons.palette_rounded, 'Player'),
+  concerts('Build your own concert', 'Setlists with your versions, intro, interludes and encore, played as one show',
+      Icons.stadium_rounded, 'Home'),
   lyricsFind('Find by lyrics', 'Type or say a line: searches all saved lyrics and plays from that line (button in Search)',
       Icons.format_quote_rounded, 'Home'),
   pairTransitions('Your own transitions', 'For a pair of songs: where the first leaves, where the second comes in, and the style',
@@ -105,7 +107,7 @@ const _hiddenInSimple = {
   Feature.playerShare, Feature.playerEq, Feature.fixInfoMenu, Feature.restoreInfo,
   Feature.moveSong, Feature.ringtoneMaker, Feature.downloads, Feature.tabFolders,
   Feature.tabGenres, Feature.artistPhotos, Feature.artistFilters, Feature.folderTapSelects,
-  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions, Feature.lyricsFind, Feature.versions, Feature.versionDiff, Feature.bpVersions, Feature.familyTree, Feature.eraMode,
+  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions, Feature.lyricsFind, Feature.versions, Feature.versionDiff, Feature.bpVersions, Feature.familyTree, Feature.eraMode, Feature.concerts,
 };
 
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {

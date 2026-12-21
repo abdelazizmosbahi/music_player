@@ -70,6 +70,18 @@ Future<void> showPairTransitionSheet(BuildContext context, WidgetRef ref) async 
   );
 }
 
+/// Same editor for any two songs (concert setlists).
+Future<void> showPairTransitionSheetFor(BuildContext context, Song from, Song to) async {
+  await PairTransitions.store.load();
+  if (!context.mounted) return;
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.surface,
+    builder: (_) => _PairSheet(from: from, to: to),
+  );
+}
+
 class _PairSheet extends ConsumerStatefulWidget {
   final Song from, to;
   const _PairSheet({required this.from, required this.to});

@@ -1,3 +1,4 @@
+import '../concert/concert.dart';
 import '../anniversary/release_days.dart';
 import '../challenge/one_second_challenge.dart';
 import '../../shared_widgets/letter_bar.dart' show AutoHideOnScroll;
@@ -173,12 +174,17 @@ class _HomeContent extends ConsumerWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Column(
+                    // Shrinks to fit when the header has many icons.
+                    Expanded(child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          greeting,
-                          style: AppTextStyles.displaySmall,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            greeting,
+                            style: AppTextStyles.displaySmall,
+                          ),
                         ).animate().fadeIn(duration: 300.ms).slideY(begin: 0.1, end: 0),
                         const SizedBox(height: 4),
                         Text(
@@ -186,10 +192,26 @@ class _HomeContent extends ConsumerWidget {
                           style: AppTextStyles.bodyMediumSecondary,
                         ).animate().fadeIn(delay: 100.ms, duration: 300.ms),
                       ],
-                    ),
-                    Row(
+                    )),
+                    IconButtonTheme(
+                      data: IconButtonThemeData(
+                        style: IconButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(6),
+                          minimumSize: const Size(40, 40),
+                        ),
+                      ),
+                      child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (ref.watch(featureProvider(Feature.concerts)))
+                        IconButton(
+                          tooltip: 'Your concerts',
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(builder: (_) => const ConcertsScreen()),
+                          ),
+                          icon: const Icon(Icons.stadium_rounded, size: 25),
+                        ),
                         if (ref.watch(featureProvider(Feature.oneSecond)))
                         IconButton(
                           tooltip: 'One-second challenge',
@@ -217,7 +239,7 @@ class _HomeContent extends ConsumerWidget {
                           icon: const Icon(Icons.settings_rounded, size: 24),
                         ),
                       ],
-                    ),
+                    )),
                   ],
                 ),
               ),
