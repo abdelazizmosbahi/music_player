@@ -31,7 +31,9 @@ enum Feature {
   restoreInfo('Restore original info', 'Shown only for songs whose info LocalWave changed',
       Icons.restore_rounded, 'Song menu'),
   moveSong('Move to folder', 'Move the song file to another folder', Icons.drive_file_move_rounded, 'Song menu'),
-  convert('Convert into…', 'Make a copy in M4A, FLAC, WAV or ALAC', Icons.change_circle_outlined, 'Song menu'),
+  convert('Convert into…', 'Make a copy in MP3, M4A, FLAC, WAV or ALAC (the original is never changed)', Icons.change_circle_outlined, 'Song menu'),
+  memoryCapsules('Memory capsule', 'Pin a note or photo to a song; it comes back when you play it a year later',
+      Icons.hourglass_bottom_rounded, 'Song menu'),
   ringtoneMaker('Make ringtone', 'Ringtone cutter', Icons.content_cut_rounded, 'Song menu'),
   deleteSong('Delete song', 'Always asks first', Icons.delete_outline_rounded, 'Song menu'),
   // Home
@@ -77,7 +79,7 @@ const _hiddenInSimple = {
   Feature.playerShare, Feature.playerEq, Feature.fixInfoMenu, Feature.restoreInfo,
   Feature.moveSong, Feature.ringtoneMaker, Feature.downloads, Feature.tabFolders,
   Feature.tabGenres, Feature.artistPhotos, Feature.artistFilters, Feature.folderTapSelects,
-  Feature.healthCheck,
+  Feature.healthCheck, Feature.memoryCapsules,
 };
 
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {

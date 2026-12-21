@@ -1,3 +1,4 @@
+import 'song_store.dart';
 import 'app_features.dart';
 import 'trash_service.dart';
 import 'task_queue.dart';
@@ -175,6 +176,7 @@ Future<Song> _afterFileChange(WidgetRef ref, Song song, String newPath, String? 
   final newId = id ?? song.id;
   await _app.read(mediaRepositoryProvider).renameSongFile(song.id, newPath, newId: newId);
   await SongInfoBackup.rename(song.id, newId);
+  await SongStore.renamePath(song.filePath, newPath);
   final updated = song.copyWith(id: newId, filePath: newPath);
   final audio = _app.read(audioServiceProvider);
   if (newId == song.id) {

@@ -1,0 +1,140 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+/// Small JSON stores for things LocalWave keeps about songs (memory
+/// capsules, moments, vault, transitions, version links…).
+///
+/// Songs are keyed by file path, which stays the same after a reinstall
+/// (song ids don't). Everything lives in `<app docs>/lw_store` and is copied
+/// into the backup folder, so it comes back after a reinstall.
+class SongStore {
+  SongStore._(this.name);
+  final String name;
+
+  static final _stores = <String, SongStore>{};
+  factory SongStore(String name) => _stores.putIfAbsent(name, () => SongStore._(name));
+
+  /// Called after every change (BackupService hooks in here).
+  static VoidCallback? onChanged;
+
+  Map<String, dynamic> _data = {};
+  bool _loaded = false;
+  Future<void>? _loading;
+
+  /// Bumps on every change, for widgets that show the data.
+  final changes = ValueNotifier<int>(0);
+
+  static Future<Directory> dir() async {
+    final d = Directory('${(await getApplicationDocumentsDirectory()).path}/lw_store');
+    if (!d.existsSync()) await d.create(recursive: true);
+    return d;
+  }
+
+  /// Folder for files that belong to entries (capsule photos…).
+  static Future<Directory> filesDir() async {
+    final d = Directory('${(await dir()).path}/files');
+    if (!d.existsSync()) await d.create(recursive: true);
+    return d;
+  }
+
+  Future<File> _file() async => File('${(await dir()).path}/$name.json');
+
+  Future<void> load() => _loading ??= () async {
+        try {
+          final f = await _file();
+          if (f.existsSync()) _data = Map<String, dynamic>.from(jsonDecode(await f.readAsString()) as Map);
+        } catch (e) {
+          debugPrint('[SongStore:$name] $e');
+        }
+        _loaded = true;
+        changes.value++;
+      }();
+
+  bool get loaded => _loaded;
+
+  dynamic operator [](String key) => _data[key];
+  Iterable<String> get keys => _data.keys;
+  Map<String, dynamic> get all => Map.unmodifiable(_data);
+
+  Future<void> put(String key, Object? value) async {
+    await load();
+    if (value == null) {
+      _data.remove(key);
+    } else {
+      _data[key] = value;
+    }
+    await _save();
+  }
+
+  Future<void> _save() async {
+    changes.value++;
+    try {
+      final f = await _file();
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(jsonEncode(_data));
+      await tmp.rename(f.path);
+    } catch (e) {
+      debugPrint('[SongStore:$name] $e');
+    }
+    onChanged?.call();
+  }
+
+  /// A file moved or renamed inside LocalWave: entries follow it.
+  static Future<void> renamePath(String from, String to) async {
+    for (final s in _stores.values) {
+      await s.load();
+      if (s._data.containsKey(from)) {
+        s._data[to] = s._data.remove(from);
+        await s._save();
+      }
+    }
+  }
+
+  /// Copy every store (and its files) into [backup].
+  static Future<void> backupTo(Directory backup) async {
+    final src = await dir();
+    await _copyTree(src, backup);
+  }
+
+  /// After a reinstall: bring back what isn't on the phone yet (entries
+  /// already here win), then reload.
+  static Future<void> restoreFrom(Directory backup) async {
+    if (!backup.existsSync()) return;
+    final dst = await dir();
+    await for (final e in backup.list(recursive: true)) {
+      if (e is! File) continue;
+      final rel = e.path.substring(backup.path.length + 1);
+      final out = File('${dst.path}/$rel');
+      if (rel.endsWith('.json') && !rel.contains('/') && out.existsSync()) {
+        try {
+          final mine = Map<String, dynamic>.from(jsonDecode(await out.readAsString()) as Map);
+          final theirs = Map<String, dynamic>.from(jsonDecode(await e.readAsString()) as Map);
+          await out.writeAsString(jsonEncode({...theirs, ...mine}));
+        } catch (_) {}
+        continue;
+      }
+      if (!out.existsSync()) {
+        await out.parent.create(recursive: true);
+        await e.copy(out.path);
+      }
+    }
+    for (final s in _stores.values) {
+      s._loading = null;
+      s._loaded = false;
+      await s.load();
+    }
+  }
+
+  static Future<void> _copyTree(Directory from, Directory to) async {
+    await to.create(recursive: true);
+    await for (final e in from.list(recursive: true)) {
+      if (e is! File || e.path.endsWith('.tmp')) continue;
+      final out = File('${to.path}/${e.path.substring(from.path.length + 1)}');
+      await out.parent.create(recursive: true);
+      if (out.existsSync() && out.lengthSync() == e.lengthSync() && e.path.contains('/files/')) continue;
+      await e.copy(out.path);
+    }
+  }
+}

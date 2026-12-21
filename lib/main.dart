@@ -1,3 +1,6 @@
+import 'features/capsules/memory_capsules.dart';
+import 'services/song_store.dart';
+import 'services/backup_service.dart';
 import 'services/tracklist_service.dart';
 import 'features/lyrics/lyric_scenes.dart' show loadCalmLyricEffects;
 import 'shared_widgets/alphabet_song_list.dart' show loadAlphabetStyle;
@@ -55,6 +58,7 @@ Future<void> main() async {
   unawaited(TrashService.instance.purgeOld()); // over 30 days in the Trash
   await LoudnessService.instance.load();
   unawaited(loadAlphabetStyle());
+  SongStore.onChanged = BackupService.schedule;
   unawaited(loadCalmLyricEffects());
   // FFmpeg keeps every past run's logs in memory: keep only a few.
   unawaited(FFmpegKitConfig.setSessionHistorySize(3));
@@ -121,6 +125,8 @@ Future<void> _initAudioService() async {
     LockScreenLyrics(audioHandler).start();
     // Mix / set files: skip and show per tracklist entry.
     TracklistService.instance.start(audioHandler);
+    // Memory capsules come back a year later.
+    Capsules.start();
     // Full-screen player over the lock screen.
     LockScreenPlayerController.init(audioHandler);
     // Floating vinyl bubble over other apps.

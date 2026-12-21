@@ -1,3 +1,4 @@
+import 'song_store.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -72,6 +73,8 @@ class BackupService {
           if (f is File) await f.copy('${infoCopy.path}/${f.uri.pathSegments.last}');
         }
       }
+      // Capsules, moments, vault, transitions… (see SongStore).
+      await SongStore.backupTo(Directory('$_dir/store'));
       final data = {
         'version': 1,
         'savedAt': DateTime.now().toIso8601String(),
@@ -204,6 +207,8 @@ class BackupService {
       }
       await b.commit(noResult: true);
     }
+
+    await SongStore.restoreFrom(Directory('$_dir/store'));
 
     // Original-info backups: copy back, with song ids of this install.
     final infoCopy = Directory('$_dir/info_backups');

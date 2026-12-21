@@ -1,3 +1,4 @@
+import '../capsules/memory_capsules.dart';
 import 'tracklist_bar.dart';
 import '../../services/convert_service.dart';
 import 'swipe_cover.dart';
@@ -692,6 +693,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 onTap: () {
                   Navigator.pop(context);
                   showConvertSheet(this.context, [song]);
+                },
+              ),
+              if (AppFeatures.isOn(Feature.memoryCapsules))
+              ListTile(
+                leading: const Icon(Icons.hourglass_bottom_rounded),
+                title: const Text('Memory capsule'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showCapsulesSheet(this.context, song);
                 },
               ),
               if (AppFeatures.isOn(Feature.ringtoneMaker))
