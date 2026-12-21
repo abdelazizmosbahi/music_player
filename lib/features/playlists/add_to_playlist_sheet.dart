@@ -40,12 +40,8 @@ class _AddToPlaylistSheetState extends ConsumerState<_AddToPlaylistSheet> {
 
   Future<void> _addTo(String playlistId, String name) async {
     setState(() => _busy = true);
-    final repo = ref.read(playlistRepositoryProvider);
-    for (final s in widget.songs) {
-      if (!await repo.isSongInPlaylist(playlistId, s.id)) {
-        await repo.addSongToPlaylist(playlistId, s.id);
-      }
-    }
+    // One transaction, however many songs; no per-song round trips.
+    await ref.read(playlistRepositoryProvider).addSongs(playlistId, [for (final s in widget.songs) s.id]);
     if (mounted) Navigator.pop(context, name);
   }
 

@@ -14,6 +14,18 @@ void refreshCoverArt(WidgetRef ref, Song song, {String? oldArtPath}) {
   ref.invalidate(coverBytesProvider(song));
   ref.invalidate(coverColorProvider(song));
   ref.invalidate(coverToneProvider(song));
+  _forgetCover(song, oldArtPath);
+}
+
+/// Same as [refreshCoverArt], from background work (no screen needed).
+void refreshCoverArtIn(ProviderContainer c, Song song, {String? oldArtPath}) {
+  c.invalidate(coverBytesProvider(song));
+  c.invalidate(coverColorProvider(song));
+  c.invalidate(coverToneProvider(song));
+  _forgetCover(song, oldArtPath);
+}
+
+void _forgetCover(Song song, String? oldArtPath) {
   if (oldArtPath != null) FileImage(File(oldArtPath)).evict();
   final id = int.tryParse(song.id);
   if (id != null) {

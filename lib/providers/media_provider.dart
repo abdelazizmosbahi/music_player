@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../shared_widgets/album_art_placeholder.dart' show CustomCovers;
@@ -226,7 +227,27 @@ final List<ProviderOrFamily> _dataProviders = [
   allArtistsProvider,
   playlistsProvider,
   hasMediaProvider,
+  searchResultsProvider,
 ];
+
+Timer? _refreshTimer;
+
+/// Refreshes every list soon, at most once per 1.5 s however often it is
+/// called (a 40-song album edit reloads the lists a few times, not 40).
+/// Needs no screen, so it works from background tasks.
+void scheduleRefresh() {
+  if (_refreshTimer?.isActive ?? false) return;
+  _refreshTimer = Timer(const Duration(milliseconds: 1500), refreshNow);
+}
+
+/// Refreshes every list right away.
+void refreshNow() {
+  final c = appContainer;
+  if (c == null) return;
+  for (final p in _dataProviders) {
+    c.invalidate(p);
+  }
+}
 
 /// Force-refresh all data by invalidating all providers.
 void refreshAllData(WidgetRef ref) {
@@ -239,4 +260,5 @@ void refreshAllData(WidgetRef ref) {
   ref.invalidate(allArtistsProvider);
   ref.invalidate(playlistsProvider);
   ref.invalidate(hasMediaProvider);
+  ref.invalidate(searchResultsProvider);
 }

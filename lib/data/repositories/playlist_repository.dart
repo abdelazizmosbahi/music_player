@@ -91,6 +91,30 @@ class PlaylistRepository {
     }, playlistId);
   }
 
+  /// Adds many songs in one transaction, at the end, skipping songs already
+  /// in the playlist. Returns how many were added.
+  Future<int> addSongs(String playlistId, List<String> songIds) async {
+    final db = await _db.database;
+    var added = 0;
+    await db.transaction((txn) async {
+      final existing = {
+        for (final r in await txn.query('playlist_songs', columns: ['songId'], where: 'playlistId = ?', whereArgs: [playlistId]))
+          r['songId'] as String,
+      };
+      final maxRow = await txn.rawQuery('SELECT MAX(position) as maxPos FROM playlist_songs WHERE playlistId = ?', [playlistId]);
+      var pos = (maxRow.first['maxPos'] as int? ?? -1) + 1;
+      final batch = txn.batch();
+      for (final id in songIds) {
+        if (!existing.add(id)) continue;
+        batch.insert('playlist_songs', {'playlistId': playlistId, 'songId': id, 'position': pos++});
+        added++;
+      }
+      batch.update('playlists', {'updatedAt': DateTime.now().toIso8601String()}, where: 'id = ?', whereArgs: [playlistId]);
+      await batch.commit(noResult: true);
+    });
+    return added;
+  }
+
   /// Removes a song from a playlist.
   Future<void> removeSongFromPlaylist(String playlistId, String songId) async {
     await _db.deleteWhere(

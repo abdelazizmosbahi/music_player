@@ -1,3 +1,4 @@
+import 'task_queue.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,11 +6,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import '../core/theme/app_colors.dart';
 import '../data/models/song.dart';
-import '../features/lyrics/lyrics_background.dart' show refreshCoverArt;
+import '../features/lyrics/lyrics_background.dart' show refreshCoverArtIn;
 import '../providers/media_provider.dart';
 import 'lyrics_service.dart';
 import 'native_bridge.dart';
 import 'song_info_backup.dart';
+
+
+/// The app's providers: these actions keep working after their screen closes.
+ProviderContainer get _app => appContainer!;
 
 /// "All files access": needed to change, rename or delete music files.
 Future<bool> ensureMusicFileAccess() async {
@@ -51,10 +56,10 @@ Future<String> saveSongEdits(WidgetRef ref, Song song, Song updated, {String? ne
 
   // 1. App database: only edited columns, marked so a rescan never reverts
   //    them (keeps favorite/plays).
-  await ref.read(mediaRepositoryProvider).saveEditedInfo(saved);
-  ref.read(audioServiceProvider).updateCurrentSongInfo(saved);
-  if (savedArtPath != null) refreshCoverArt(ref, saved, oldArtPath: song.albumArtPath);
-  refreshAllData(ref);
+  await _app.read(mediaRepositoryProvider).saveEditedInfo(saved);
+  _app.read(audioServiceProvider).updateCurrentSongInfo(saved);
+  if (savedArtPath != null) refreshCoverArtIn(_app, saved, oldArtPath: song.albumArtPath);
+  scheduleRefresh();
 
   // 2. The file's own tags, so the edit survives reinstalls and shows in
   //    other apps. Only fields that actually changed are sent.
@@ -113,9 +118,9 @@ Future<bool> confirmAndDeleteSong(BuildContext context, WidgetRef ref, Song song
     messenger?.showSnackBar(SnackBar(content: Text("Couldn't delete: ${e is PlatformException ? e.message : e}")));
     return false;
   }
-  await ref.read(audioServiceProvider).removeSongEverywhere(song.id);
-  await ref.read(mediaRepositoryProvider).deleteSong(song.id);
-  refreshAllData(ref);
+  await _app.read(audioServiceProvider).removeSongEverywhere(song.id);
+  await _app.read(mediaRepositoryProvider).deleteSong(song.id);
+  scheduleRefresh();
   messenger?.showSnackBar(SnackBar(content: Text('Deleted "${song.title}"')));
   return true;
 }
@@ -153,16 +158,16 @@ Future<Song> renameSongFile(WidgetRef ref, Song song, String newBase) async {
 
 Future<Song> _afterFileChange(WidgetRef ref, Song song, String newPath, String? id) async {
   final newId = id ?? song.id;
-  await ref.read(mediaRepositoryProvider).renameSongFile(song.id, newPath, newId: newId);
+  await _app.read(mediaRepositoryProvider).renameSongFile(song.id, newPath, newId: newId);
   await SongInfoBackup.rename(song.id, newId);
   final updated = song.copyWith(id: newId, filePath: newPath);
-  final audio = ref.read(audioServiceProvider);
+  final audio = _app.read(audioServiceProvider);
   if (newId == song.id) {
     audio.updateCurrentSongInfo(updated);
   } else {
     audio.replaceSong(song.id, updated);
   }
-  refreshAllData(ref);
+  scheduleRefresh();
   return updated;
 }
 
@@ -203,10 +208,10 @@ Future<String> restoreOriginalInfo(WidgetRef ref, Song song) async {
     }
   }
   final saved = original.copyWith(albumArtPath: artCopy, clearAlbumArt: artCopy == null);
-  await ref.read(mediaRepositoryProvider).saveEditedInfo(saved);
-  ref.read(audioServiceProvider).updateCurrentSongInfo(saved);
-  refreshCoverArt(ref, saved, oldArtPath: song.albumArtPath);
-  refreshAllData(ref);
+  await _app.read(mediaRepositoryProvider).saveEditedInfo(saved);
+  _app.read(audioServiceProvider).updateCurrentSongInfo(saved);
+  refreshCoverArtIn(_app, saved, oldArtPath: song.albumArtPath);
+  scheduleRefresh();
 
   String tag(String v) => v.trim().toLowerCase() == '<unknown>' ? '' : v;
   var where = 'in the song file';
@@ -279,24 +284,23 @@ Future<int> confirmAndDeleteSongs(BuildContext context, WidgetRef ref, List<Song
     messenger?.showSnackBar(const SnackBar(content: Text('LocalWave needs "All files access" to delete songs')));
     return 0;
   }
-  var deleted = 0;
-  String? firstError;
-  for (final song in songs) {
-    try {
-      await NativeBridge.deleteSong(song.id, song.filePath);
-      await ref.read(audioServiceProvider).removeSongEverywhere(song.id);
-      await ref.read(mediaRepositoryProvider).deleteSong(song.id);
+  TaskQueue.instance.run<Song>(
+    'Deleting songs',
+    songs,
+    (song) async {
+      try {
+        await NativeBridge.deleteSong(song.id, song.filePath);
+      } on PlatformException catch (e) {
+        throw e.message ?? 'delete failed';
+      }
+      await _app.read(audioServiceProvider).removeSongEverywhere(song.id);
+      await _app.read(mediaRepositoryProvider).deleteSong(song.id);
       await SongInfoBackup.remove(song.id);
-      deleted++;
-    } catch (e) {
-      firstError ??= e is PlatformException ? e.message : '$e';
-    }
-  }
-  refreshAllData(ref);
-  messenger?.showSnackBar(SnackBar(
-    content: Text(deleted == songs.length
-        ? 'Deleted $deleted songs'
-        : 'Deleted $deleted of ${songs.length} songs${firstError == null ? '' : ' ($firstError)'}'),
-  ));
-  return deleted;
+      scheduleRefresh();
+    },
+    summary: (t) => t.failed == 0 && !t.cancelled
+        ? 'Deleted ${t.done} songs'
+        : 'Deleted ${t.done - t.failed} of ${t.total} songs${t.firstError == null ? '' : ' (${t.firstError})'}',
+  );
+  return songs.length;
 }

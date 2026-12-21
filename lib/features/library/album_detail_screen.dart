@@ -1,3 +1,4 @@
+import '../../services/task_queue.dart';
 import '../../data/models/song.dart';
 import '../../core/utils/plural.dart';
 import 'dart:io';
@@ -176,51 +177,32 @@ class AlbumDetailScreen extends ConsumerWidget {
     if (ok != true || !context.mounted) return;
     final t = title.text.trim(), a = artist.text.trim(), g = genre.text.trim();
     final y = int.tryParse(year.text.trim());
-    final done = ValueNotifier<int>(0);
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => AlertDialog(
-        backgroundColor: AppColors.card,
-        content: ValueListenableBuilder<int>(
-          valueListenable: done,
-          builder: (_, n, __) => Row(
-            children: [
-              const CircularProgressIndicator(color: AppColors.accent),
-              const SizedBox(width: 20),
-              Expanded(child: Text('Saving… $n / ${songs.length}')),
-            ],
-          ),
-        ),
-      ),
-    );
-    final nav = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    var inFiles = 0, changed = 0;
-    for (var i = 0; i < songs.length; i++) {
-      final s = songs[i];
-      final updated = s.copyWith(
-        album: t.isNotEmpty ? t : s.album,
-        artist: a.isNotEmpty ? a : s.artist,
-        year: y ?? s.year,
-        genre: g.isNotEmpty ? g : s.genre,
-      );
-      if (updated.album == s.album && updated.artist == s.artist && updated.year == s.year && updated.genre == s.genre) {
-        done.value = i + 1;
-        continue;
-      }
-      changed++;
-      if (await saveSongEdits(ref, s, updated) == 'in the song file') inFiles++;
-      done.value = i + 1;
+    Song edited(Song s) => s.copyWith(
+          album: t.isNotEmpty ? t : s.album,
+          artist: a.isNotEmpty ? a : s.artist,
+          year: y ?? s.year,
+          genre: g.isNotEmpty ? g : s.genre,
+        );
+    final todo = songs.where((s) {
+      final u = edited(s);
+      return u.album != s.album || u.artist != s.artist || u.year != s.year || u.genre != s.genre;
+    }).toList();
+    if (todo.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nothing to change')));
+      return;
     }
-    nav.pop(); // progress
-    if (t.isNotEmpty && t != album.title) nav.pop(); // the album now has another name: back to the list
-    messenger.showSnackBar(SnackBar(
-      content: Text(changed == 0
-          ? 'Nothing to change'
-          : 'Album info saved for $changed song${changed == 1 ? '' : 's'}'
-              '${inFiles < changed ? ' ($inFiles files updated, the rest in the app only)' : ''}'),
-    ));
+    // Saved in the background: browse and play meanwhile.
+    var inFiles = 0;
+    TaskQueue.instance.run<Song>(
+      'Saving album',
+      todo,
+      (s) async {
+        if (await saveSongEdits(ref, s, edited(s)) == 'in the song file') inFiles++;
+      },
+      summary: (task) => 'Album info saved for ${songCountLabel(task.done - task.failed)}'
+          '${inFiles < task.done - task.failed ? ' ($inFiles files updated, the rest in the app only)' : ''}',
+    );
+    if (t.isNotEmpty && t != album.title && context.mounted) Navigator.of(context).pop(); // renamed: back to the list
   }
 
   /// Pick a picture and give it to every song of the album.
@@ -255,33 +237,17 @@ class AlbumDetailScreen extends ConsumerWidget {
       ),
     );
     if (ok != true || !context.mounted) return;
-    final done = ValueNotifier<int>(0);
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => AlertDialog(
-        backgroundColor: AppColors.card,
-        content: ValueListenableBuilder<int>(
-          valueListenable: done,
-          builder: (_, n, __) => Row(
-            children: [
-              const CircularProgressIndicator(color: AppColors.accent),
-              const SizedBox(width: 20),
-              Expanded(child: Text('Saving cover… $n / ${songs.length}')),
-            ],
-          ),
-        ),
-      ),
-    );
-    final nav = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    final inFiles = await setAlbumCover(ref, songs, path, onProgress: (n) => done.value = n);
-    nav.pop();
-    messenger.showSnackBar(SnackBar(
-      content: Text(inFiles == songs.length
+    var inFiles = 0;
+    TaskQueue.instance.run<Song>(
+      'Saving album cover',
+      songs,
+      (s) async {
+        if (await saveSongEdits(ref, s, s, newArtSource: path) == 'in the song file') inFiles++;
+      },
+      summary: (task) => inFiles == songs.length
           ? 'Album cover changed for ${songCountLabel(songs.length)}'
-          : 'Album cover changed in the app ($inFiles of ${songs.length} files updated)'),
-    ));
+          : 'Album cover changed in the app ($inFiles of ${songs.length} files updated)',
+    );
   }
 
   Widget _buildHeader(BuildContext context, WidgetRef ref) {

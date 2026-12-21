@@ -1,3 +1,4 @@
+import 'services/task_queue.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme/app_theme.dart';
@@ -29,6 +30,7 @@ class _LocalWaveAppState extends ConsumerState<LocalWaveApp> {
     return MaterialApp(
       title: 'LocalWave',
       navigatorKey: LockScreenPlayerController.navigatorKey,
+      scaffoldMessengerKey: appMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
       home: _showSplash ? const _SplashScreen() : const PermissionGate(

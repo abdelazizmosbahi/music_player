@@ -1,3 +1,5 @@
+import '../core/utils/plural.dart';
+import '../services/task_queue.dart';
 import 'package:flutter/material.dart';
 import 'folder_browser.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,46 +63,16 @@ Future<int> moveSongsToFolder(BuildContext context, WidgetRef ref, List<Song> so
     messenger.showSnackBar(const SnackBar(content: Text('These songs are already in this folder')));
     return 0;
   }
-  final progress = ValueNotifier<int>(0);
-  showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => PopScope(
-      canPop: false,
-      child: AlertDialog(
-        backgroundColor: AppColors.card,
-        content: ValueListenableBuilder<int>(
-          valueListenable: progress,
-          builder: (_, n, __) => Row(children: [
-            const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
-            const SizedBox(width: 18),
-            Expanded(child: Text('Moving… $n / ${todo.length}')),
-          ]),
-        ),
-      ),
-    ),
-  );
-  var moved = 0;
-  String? error;
-  for (final s in todo) {
-    try {
-      await moveSongFile(ref, s, folder);
-      moved++;
-    } catch (e) {
-      error ??= '$e';
-    }
-    progress.value++;
-  }
-  if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
   final where = folder.replaceFirst('/storage/emulated/0', 'Internal storage');
-  messenger.showSnackBar(SnackBar(
-    content: Text(error == null
-        ? 'Moved $moved ${moved == 1 ? 'song' : 'songs'} to $where'
-        : 'Moved $moved of ${todo.length}. $error'),
-    duration: const Duration(seconds: 4),
-    action: SnackBarAction(label: 'Open', onPressed: () => NativeBridge.openFolder('$folder/x')),
-  ));
-  return moved;
+  TaskQueue.instance.run<Song>(
+    'Moving songs',
+    todo,
+    (s) => moveSongFile(ref, s, folder),
+    summary: (t) => t.failed == 0 && !t.cancelled
+        ? 'Moved ${songCountLabel(t.done)} to $where'
+        : 'Moved ${t.done - t.failed} of ${t.total}${t.firstError == null ? '' : '. ${t.firstError}'}',
+  );
+  return todo.length;
 }
 
 /// The song's file in the Edit Song Info sheet: collapsed to one line (and

@@ -1,3 +1,4 @@
+import '../services/task_queue.dart';
 import 'marquee_text.dart';
 import 'version_badge.dart';
 import 'package:flutter/material.dart';
@@ -20,9 +21,11 @@ class MiniPlayer extends ConsumerWidget {
     final isPlayingAsync = ref.watch(isPlayingProvider);
     final isPlaying = isPlayingAsync.valueOrNull ?? false;
 
-    if (currentSong == null) return const SizedBox.shrink();
+    if (currentSong == null) return const TaskProgressBar();
 
-    return GestureDetector(
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      const TaskProgressBar(),
+      GestureDetector(
       onTap: () => _openNowPlaying(context),
       onVerticalDragUpdate: (details) {
         if (details.delta.dy < -10) _openNowPlaying(context);
@@ -117,7 +120,8 @@ class MiniPlayer extends ConsumerWidget {
           ],
         ),
       ),
-    ).animate().slideY(begin: 1, end: 0, duration: 350.ms, curve: Curves.easeOutCubic);
+    ).animate().slideY(begin: 1, end: 0, duration: 350.ms, curve: Curves.easeOutCubic),
+    ]);
   }
 
   void _openNowPlaying(BuildContext context) {
