@@ -1,3 +1,4 @@
+import '../moments/moments.dart';
 import '../capsules/memory_capsules.dart';
 import 'tracklist_bar.dart';
 import '../../services/convert_service.dart';
@@ -439,7 +440,17 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
             ),
-            child: Slider(
+            child: GestureDetector(
+              // Long-press: mark this moment (Your moments).
+              onLongPress: () {
+                final s = ref.read(currentSongProvider).valueOrNull;
+                if (s != null) markMomentNow(context, s, position);
+              },
+              child: Stack(alignment: Alignment.center, children: [
+                Positioned.fill(
+                  child: MomentsGlow(song: ref.watch(currentSongProvider).valueOrNull, duration: duration),
+                ),
+                Slider(
               value: progress.clamp(0.0, 1.0),
               onChanged: (value) {
                 setState(() { _isDragging = true; _dragValue = value; });
@@ -450,6 +461,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 final pos = Duration(milliseconds: (value * duration.inMilliseconds).toInt());
                 audioService.seek(pos);
               },
+            ),
+              ]),
             ),
           ),
           Padding(
@@ -693,6 +706,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 onTap: () {
                   Navigator.pop(context);
                   showConvertSheet(this.context, [song]);
+                },
+              ),
+              if (AppFeatures.isOn(Feature.moments))
+              ListTile(
+                leading: const Icon(Icons.auto_awesome_rounded),
+                title: const Text('Your moments'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showMomentsSheet(this.context, song);
                 },
               ),
               if (AppFeatures.isOn(Feature.memoryCapsules))

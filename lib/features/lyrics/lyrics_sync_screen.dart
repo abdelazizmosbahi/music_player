@@ -1,3 +1,4 @@
+import '../moments/moments.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
@@ -40,10 +41,12 @@ class _LyricsSyncScreenState extends ConsumerState<LyricsSyncScreen> {
     _keys.addAll(List.generate(_texts.length, (_) => GlobalKey()));
     final firstEmpty = _stamps.indexWhere((s) => s == null);
     _cursor = firstEmpty < 0 ? 0 : firstEmpty;
+    Moments.paused++; // seeks while syncing aren't "moments"
   }
 
   @override
   void dispose() {
+    Moments.paused--;
     _scroll.dispose();
     super.dispose();
   }

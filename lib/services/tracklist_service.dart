@@ -172,7 +172,7 @@ class TracklistService {
     if (t == null || h == null) return;
     final l = loop.value;
     if (l >= 0 && l < t.length && p >= t.endOf(l) - const Duration(milliseconds: 250)) {
-      h.seek(t.entries[l].start);
+      h.seekQuiet(t.entries[l].start);
       return;
     }
     final i = t.indexAt(p);
@@ -198,17 +198,17 @@ class TracklistService {
     if (next) {
       if (i + 1 >= t.length) return false;
       if (loop.value >= 0) loop.value = -1;
-      await h.seek(t.entries[i + 1].start);
+      await h.seekQuiet(t.entries[i + 1].start);
       return true;
     }
     // Back: restart this entry if a few seconds in, else the previous one.
     if (!force && p - t.entries[i].start > const Duration(seconds: 3)) {
-      await h.seek(t.entries[i].start);
+      await h.seekQuiet(t.entries[i].start);
       return true;
     }
     if (i == 0) return false;
     if (loop.value >= 0) loop.value = -1;
-    await h.seek(t.entries[i - 1].start);
+    await h.seekQuiet(t.entries[i - 1].start);
     return true;
   }
 
@@ -216,7 +216,7 @@ class TracklistService {
     final t = active.value;
     if (t == null || i < 0 || i >= t.length) return;
     if (loop.value >= 0 && loop.value != i) loop.value = -1;
-    await _handler?.seek(t.entries[i].start);
+    await _handler?.seekQuiet(t.entries[i].start);
     await _handler?.play();
   }
 

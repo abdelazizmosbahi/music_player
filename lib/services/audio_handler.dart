@@ -30,7 +30,28 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// The ONE place that sets a player's volume: song gain × [fade].
   Future<void> _setLevel(AudioPlayer p, double fade) =>
-      p.setVolume((LoudnessService.volumeFor(_gainOf[p] ?? 0) * fade).clamp(0.0, 1.0));
+      p.setVolume((LoudnessService.volumeFor(_gainOf[p] ?? 0) * fade * _userFade).clamp(0.0, 1.0));
+
+  /// Extra fade on top of everything (moments reel); 1 = normal.
+  double _userFade = 1;
+  Future<void> setFade(double f) {
+    _userFade = f.clamp(0.0, 1.0);
+    return _setLevel(_player, 1);
+  }
+
+  Future<void> fadeLevel(double from, double to, Duration d) async {
+    const steps = 18;
+    for (var i = 1; i <= steps; i++) {
+      await setFade(from + (to - from) * i / steps);
+      await Future<void>.delayed(d ~/ steps);
+    }
+  }
+
+  /// Seeks you make (not the app's own): (song, from, to). Used by "Your moments".
+  void Function(Song? song, Duration from, Duration to)? onUserSeek;
+
+  /// A seek the app makes itself (tracklist loops, reels): not one of yours.
+  Future<void> seekQuiet(Duration position) => _player.seek(position);
 
   /// Sets [p]'s gain for [song] before it plays: loud songs are turned
   /// down with the volume, quiet ones boosted by the enhancer.
@@ -815,6 +836,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> seek(Duration position) {
     PlaybackLog.userSeek();
     PlaybackLog.add('user seek → ${position.inMilliseconds}');
+    onUserSeek?.call(currentSong, _player.position, position);
     return _player.seek(position);
   }
 
