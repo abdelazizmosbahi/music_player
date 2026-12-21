@@ -1,3 +1,4 @@
+import 'features/anniversary/release_days.dart';
 import 'features/car/car_mode.dart';
 import 'features/night/night_mode.dart';
 import 'features/moments/moments.dart';
@@ -135,6 +136,7 @@ Future<void> _initAudioService() async {
     // Night mode (turned on last night? off again at 7:00).
     unawaited(NightMode.start(audioHandler));
     CarMode.start();
+    unawaited(ReleaseDays.start()); // fills in release dates in the background
     // Full-screen player over the lock screen.
     LockScreenPlayerController.init(audioHandler);
     // Floating vinyl bubble over other apps.

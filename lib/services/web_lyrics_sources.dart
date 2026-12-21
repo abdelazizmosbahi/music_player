@@ -225,15 +225,43 @@ class BieberpediaInfo {
   final String pageTitle;
   final String? description;
   final String? lyrics;
-  const BieberpediaInfo({required this.pageTitle, this.description, this.lyrics});
 
-  Map<String, dynamic> toJson() =>
-      {'pageTitle': pageTitle, 'description': description, 'lyrics': lyrics};
+  /// Full release date from the page ("released = October 22, 2015"); null
+  /// when the page only gives a year or nothing.
+  final DateTime? released;
+  const BieberpediaInfo({required this.pageTitle, this.description, this.lyrics, this.released});
+
+  Map<String, dynamic> toJson() => {
+        'pageTitle': pageTitle,
+        'description': description,
+        'lyrics': lyrics,
+        'released': released?.toIso8601String().substring(0, 10),
+      };
   factory BieberpediaInfo.fromJson(Map<String, dynamic> j) => BieberpediaInfo(
         pageTitle: j['pageTitle'] as String? ?? '',
         description: j['description'] as String?,
         lyrics: j['lyrics'] as String?,
+        released: DateTime.tryParse(j['released'] as String? ?? ''),
       );
+
+  static const _months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august',
+      'september', 'october', 'november', 'december'];
+
+  /// First full date in a wikitext value: "October 22, 2015", "22 October
+  /// 2015" or "2015-10-22". A year alone isn't enough.
+  static DateTime? parseDate(String raw) {
+    final t = raw.replaceAllMapped(RegExp(r'\[\[[^\]|]*\|([^\]]*)\]\]'), (m) => m[1]!).replaceAll(RegExp(r'[\[\]]'), '');
+    final mon = _months.join('|');
+    DateTime? make(int y, int m, int d) =>
+        (m >= 1 && m <= 12 && d >= 1 && d <= 31 && y > 1900) ? DateTime(y, m, d) : null;
+    var r = RegExp('($mon)\\s+(\\d{1,2}),?\\s+(\\d{4})', caseSensitive: false).firstMatch(t);
+    if (r != null) return make(int.parse(r[3]!), _months.indexOf(r[1]!.toLowerCase()) + 1, int.parse(r[2]!));
+    r = RegExp('(\\d{1,2})\\s+($mon),?\\s+(\\d{4})', caseSensitive: false).firstMatch(t);
+    if (r != null) return make(int.parse(r[3]!), _months.indexOf(r[2]!.toLowerCase()) + 1, int.parse(r[1]!));
+    r = RegExp(r'(\d{4})-(\d{2})-(\d{2})').firstMatch(t);
+    if (r != null) return make(int.parse(r[1]!), int.parse(r[2]!), int.parse(r[3]!));
+    return null;
+  }
 }
 
 class BieberpediaSource {
@@ -281,7 +309,7 @@ class BieberpediaSource {
 
   Future<File> _cacheFile(String songId) async {
     final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/bieberpedia_v2/$songId.json');
+    return File('${dir.path}/bieberpedia_v4/$songId.json'); // v4: + release date, numbered titles
   }
 
   Future<BieberpediaInfo?> _load(Song song) async {
@@ -318,7 +346,9 @@ class BieberpediaSource {
     }
     t = t
         .replaceAll(RegExp(r'justin bieber\s*-?\s*', caseSensitive: false), '')
-        .replaceAll(RegExp(r'^\d{1,3}[\s.\-_]+'), '')
+        // Track numbers ("01 Song", "1. Song", "1 - Song"), not titles that
+        // start with a number ("2 Much", "1 Step", "10,000 Hours").
+        .replaceAll(RegExp(r'^(\d{1,3}\s*[.\-_]+\s*|0\d\s+)'), '')
         .replaceAll(RegExp(r'\s*-\s*\(.*?\.com\)', caseSensitive: false), '')
         .replaceAll(RegExp(r'\s(feat|ft)\.?\s.*$', caseSensitive: false), '')
         .replaceAll(RegExp(r'\[(e|explicit)\]', caseSensitive: false), '')
@@ -382,6 +412,9 @@ class BieberpediaSource {
       sections[matches[i][1]!.toLowerCase()] = wikitext.substring(matches[i].end, end);
     }
 
+    final rel = RegExp(r'^\|\s*released\s*=(.*)$', multiLine: true).firstMatch(wikitext);
+    final released = rel == null ? null : BieberpediaInfo.parseDate(rel[1]!);
+
     final introText = _plain(intro);
     final background = _plain(sections['background'] ?? '');
     final description = _shorten([introText, background].where((s) => s.isNotEmpty).join('\n\n'), 700);
@@ -399,6 +432,7 @@ class BieberpediaSource {
       pageTitle: page,
       description: description.isEmpty ? null : description,
       lyrics: lyrics,
+      released: released,
     );
   }
 

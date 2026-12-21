@@ -1,3 +1,4 @@
+import '../anniversary/release_days.dart';
 import '../challenge/one_second_challenge.dart';
 import '../../shared_widgets/letter_bar.dart' show AutoHideOnScroll;
 import '../../shared_widgets/alphabet_song_list.dart';
@@ -222,6 +223,8 @@ class _HomeContent extends ConsumerWidget {
               ),
             ),
 
+            // Release-day anniversaries (only shows on the day).
+            const SliverToBoxAdapter(child: AnniversaryCard()),
             // Recently Played Section
             if (ref.watch(featureProvider(Feature.homeRecent))) ...[
             const SliverToBoxAdapter(

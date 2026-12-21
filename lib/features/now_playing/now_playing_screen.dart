@@ -1,3 +1,4 @@
+import '../anniversary/release_days.dart';
 import '../vault/vault.dart';
 import '../car/car_mode.dart';
 import '../night/night_mode.dart';
@@ -712,6 +713,20 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 onTap: () {
                   Navigator.pop(context);
                   showConvertSheet(this.context, [song]);
+                },
+              ),
+              if (AppFeatures.isOn(Feature.releaseDays))
+              ListTile(
+                leading: const Icon(Icons.cake_outlined),
+                title: const Text('Release date'),
+                subtitle: Text(() {
+                  final d = ReleaseDays.dateOf(song);
+                  if (d == null) return 'Not known yet — tap to enter it';
+                  return '${d.day}/${d.month}/${d.year}${ReleaseDays.isManual(song) ? ' (entered by you)' : ''}';
+                }()),
+                onTap: () {
+                  Navigator.pop(context);
+                  editReleaseDate(this.context, song);
                 },
               ),
               if (AppFeatures.isOn(Feature.vault))
