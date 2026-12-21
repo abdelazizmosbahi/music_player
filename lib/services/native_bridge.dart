@@ -171,6 +171,17 @@ class NativeBridge {
   }
 
   /// Adds a new file to Android's media library.
+  /// Asks Android to index audio files it doesn't know yet (copied by USB,
+  /// some downloads) and watches the music folders while the app runs.
+  /// Returns how many new files were found.
+  static Future<int> syncFolders() async {
+    try {
+      return await _channel.invokeMethod<int>('syncFolders') ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   static Future<void> scanFile(String path) async {
     try {
       await _channel.invokeMethod<void>('scanFile', {'path': path});

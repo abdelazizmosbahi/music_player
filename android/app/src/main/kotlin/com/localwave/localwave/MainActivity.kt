@@ -141,13 +141,90 @@ class MainActivity : AudioServiceActivity() {
     private val mediaObserver = object : android.database.ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
             main.removeCallbacks(mediaChanged)
-            main.postDelayed(mediaChanged, 3000) // wait for a burst of changes to settle
+            main.postDelayed(mediaChanged, 500) // let a burst of changes settle
         }
+    }
+
+    // ---- Instant library sync -------------------------------------------
+    // Android's index can lag behind new files (USB copies, some apps), and
+    // LocalWave only sees indexed songs. syncFolders walks the storage,
+    // asks Android to index audio files it doesn't know yet, and watches
+    // those folders while the app runs.
+    private val audioExt = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma", "aiff", "aif", "amr", "mka", "alac")
+    private val skipTop = setOf("Android", "DCIM", "Pictures", "Movies")
+    private val watchers = mutableListOf<android.os.FileObserver>()
+
+    private fun isAudioName(n: String) = n.substringAfterLast('.', "").lowercase() in audioExt
+
+    private fun walkAudio(dir: File, depth: Int, files: MutableList<File>, dirs: MutableList<File>) {
+        if (depth > 10) return
+        dirs.add(dir)
+        val list = dir.listFiles() ?: return
+        for (f in list) {
+            if (f.name.startsWith(".")) continue // hidden, .nomedia, trash
+            if (f.isDirectory) walkAudio(f, depth + 1, files, dirs)
+            else if (isAudioName(f.name)) files.add(f)
+        }
+    }
+
+    private fun indexedPaths(): HashSet<String> {
+        val set = HashSet<String>()
+        contentResolver.query(
+            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(android.provider.MediaStore.Audio.Media.DATA), null, null, null
+        )?.use { c -> while (c.moveToNext()) c.getString(0)?.let { set.add(it) } }
+        return set
+    }
+
+    /** Returns how many files Android was asked to index. */
+    private fun syncFolders(): Int {
+        val root = android.os.Environment.getExternalStorageDirectory()
+        val files = mutableListOf<File>()
+        val dirs = mutableListOf<File>()
+        root.listFiles()?.forEach { top ->
+            if (top.isDirectory && !top.name.startsWith(".") && top.name !in skipTop) walkAudio(top, 1, files, dirs)
+        }
+        val known = indexedPaths()
+        val missing = files.map { it.absolutePath }.filter { it !in known }
+        if (missing.isNotEmpty()) {
+            val latch = java.util.concurrent.CountDownLatch(missing.size)
+            MediaScannerConnection.scanFile(this, missing.toTypedArray(), null) { _, _ -> latch.countDown() }
+            latch.await(15, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        main.post { watchFolders(dirs) }
+        return missing.size
+    }
+
+    @Suppress("DEPRECATION")
+    private fun watchFolders(dirs: List<File>) {
+        stopWatching()
+        val mask = android.os.FileObserver.CLOSE_WRITE or android.os.FileObserver.MOVED_TO or
+            android.os.FileObserver.DELETE or android.os.FileObserver.MOVED_FROM
+        for (d in dirs.take(2000)) {
+            val dirPath = d.absolutePath
+            val w = object : android.os.FileObserver(dirPath, mask) {
+                override fun onEvent(event: Int, name: String?) {
+                    if (name == null || !isAudioName(name)) return
+                    MediaScannerConnection.scanFile(this@MainActivity, arrayOf("$dirPath/$name"), null) { _, _ ->
+                        main.removeCallbacks(mediaChanged)
+                        main.postDelayed(mediaChanged, 500)
+                    }
+                }
+            }
+            w.startWatching()
+            watchers.add(w)
+        }
+    }
+
+    private fun stopWatching() {
+        watchers.forEach { try { it.stopWatching() } catch (_: Exception) {} }
+        watchers.clear()
     }
 
     override fun onDestroy() {
         try { contentResolver.unregisterContentObserver(mediaObserver) } catch (_: Exception) {}
         main.removeCallbacks(mediaChanged)
+        stopWatching()
         if (LockScreenWatcher.activity?.get() === this) LockScreenWatcher.activity = null
         super.onDestroy()
     }
@@ -547,6 +624,13 @@ class MainActivity : AudioServiceActivity() {
                                 }
                             }
                             main.post { result.success(out) }
+                        }
+                    }
+
+                    "syncFolders" -> {
+                        io.execute {
+                            val n = try { syncFolders() } catch (_: Exception) { 0 }
+                            main.post { result.success(n) }
                         }
                     }
 

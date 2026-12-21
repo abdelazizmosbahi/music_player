@@ -149,6 +149,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final sel = ref.watch(songSelectionProvider('playlist_${_playlist.id}'));
+    ref.listen(allSongsProvider, (_, __) => _loadSongs()); // library changed
     final audio = ref.read(audioServiceProvider);
     final current = ref.watch(currentSongProvider).valueOrNull;
     final hasCustomCover = ref.watch(playlistCoverProvider(_playlist.id)).valueOrNull != null;

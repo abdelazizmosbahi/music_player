@@ -51,6 +51,8 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     final audio = ref.read(audioServiceProvider);
     final current = ref.watch(currentSongProvider).valueOrNull;
     final sel = ref.watch(songSelectionProvider('list_${widget.title}'));
+    // Reload when the library changes (new, edited or deleted songs).
+    ref.listen(allSongsProvider, (_, __) => _reload());
 
     return PopScope(
       canPop: !sel.active,

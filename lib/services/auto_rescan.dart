@@ -14,24 +14,25 @@ class AutoRescan with WidgetsBindingObserver {
   Timer? _debounce;
   bool _running = false;
   bool _again = false;
-  DateTime _last = DateTime.now();
+  bool _syncFirst = true;
 
   void start() {
     WidgetsBinding.instance.addObserver(this);
     NativeBridge.setCallHandler((call) async {
-      if (call.method == 'mediaChanged') schedule();
+      if (call.method == 'mediaChanged') schedule(sync: false);
       return null;
     });
+    schedule(); // first folder sync (also starts watching the folders)
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && DateTime.now().difference(_last) > const Duration(seconds: 20)) {
-      schedule();
-    }
+    if (state == AppLifecycleState.resumed) schedule();
   }
 
-  void schedule({Duration delay = const Duration(seconds: 2)}) {
+  /// [sync]: first look on the storage for files Android hasn't indexed.
+  void schedule({bool sync = true, Duration delay = const Duration(milliseconds: 500)}) {
+    if (sync) _syncFirst = true;
     _debounce?.cancel();
     _debounce = Timer(delay, _run);
   }
@@ -43,14 +44,17 @@ class AutoRescan with WidgetsBindingObserver {
     }
     _running = true;
     try {
+      if (_syncFirst) {
+        _syncFirst = false;
+        await NativeBridge.syncFolders();
+      }
       await rescanInBackground(onlyIfChanged: true);
     } catch (_) {
     } finally {
-      _last = DateTime.now();
       _running = false;
       if (_again) {
         _again = false;
-        schedule();
+        schedule(sync: false);
       }
     }
   }

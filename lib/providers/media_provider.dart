@@ -1,3 +1,4 @@
+import '../services/native_bridge.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -193,6 +194,7 @@ final refreshMediaProvider = FutureProvider<List<Song>>((ref) async {
 /// Rescans the phone for music (pull-to-refresh) and reloads every list.
 Future<void> rescanLibrary(BuildContext context, WidgetRef ref) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
+  await NativeBridge.syncFolders(); // files Android hasn't indexed yet
   await ref.read(mediaRepositoryProvider).refreshMediaLibrary();
   refreshAllData(ref);
   final n = MediaRepository.lastScanChanges;
