@@ -9,9 +9,19 @@ import 'package:permission_handler/permission_handler.dart';
 import '../data/models/lyric_line.dart';
 import '../data/models/lyrics_data.dart';
 import '../data/models/song.dart';
+import '../data/models/song_parts.dart';
+
+
 import 'lyrics_settings.dart';
 import 'native_bridge.dart';
 import 'web_lyrics_sources.dart';
+
+/// Web text minus bracket-only lines that aren't part headers
+/// ("[Produced by X]", "[Instrumental]").
+String _dropOtherBrackets(String text) => text
+    .split('\n')
+    .where((l) => !RegExp(r'^\s*\[.*\]\s*$').hasMatch(l) || PartMark.headerOf(l) != null)
+    .join('\n');
 
 /// One candidate returned by an online lyrics search.
 class OnlineLyricsResult {
@@ -57,11 +67,9 @@ class OnlineLyricsResult {
     if (hasSynced) {
       return LyricsData.fromText(syncedLyrics!, LyricsSource.online).copyWith(provider: source);
     }
-    final cleaned = (plainLyrics ?? '')
-        .split('\n')
-        .where((l) => !RegExp(r'^\s*\[.*\]\s*$').hasMatch(l))
-        .join('\n');
-    return LyricsData.fromText(cleaned, LyricsSource.online).copyWith(provider: source);
+    // Part headers ("[Chorus: X]") are kept: LyricsData moves them into
+    // `parts` (item 12). Other bracket lines are dropped.
+    return LyricsData.fromText(_dropOtherBrackets(plainLyrics ?? ''), LyricsSource.online).copyWith(provider: source);
   }
 
   factory OnlineLyricsResult.fromJson(Map<String, dynamic> j) => OnlineLyricsResult(
@@ -270,7 +278,7 @@ class LyricsService {
       final info = await BieberpediaSource.instance.infoFor(song);
       if (info?.lyrics != null) {
         _log('using Bieberpedia lyrics (${info!.pageTitle})');
-        return _plainFromWeb(info.lyrics!, 'Bieberpedia');
+        return _plainFromWeb(info.markedLyrics ?? info.lyrics!, 'Bieberpedia');
       }
     }
 
@@ -285,14 +293,9 @@ class LyricsService {
     return lrclib?.copyWith(provider: 'LRCLIB');
   }
 
-  /// Plain web lyrics without "[Chorus: X]" section headers.
-  static LyricsData _plainFromWeb(String text, String provider) {
-    final cleaned = text
-        .split('\n')
-        .where((l) => !RegExp(r'^\s*\[.*\]\s*$').hasMatch(l))
-        .join('\n');
-    return LyricsData.fromText(cleaned, LyricsSource.online).copyWith(provider: provider);
-  }
+  /// Plain web lyrics; "[Chorus: X]" headers become song parts (item 12).
+  static LyricsData _plainFromWeb(String text, String provider) =>
+      LyricsData.fromText(_dropOtherBrackets(text), LyricsSource.online).copyWith(provider: provider);
 
   /// LRCLIB lookup, preferring synced lyrics whose duration is within a few
   /// seconds of the song.
@@ -332,14 +335,16 @@ class LyricsService {
     if (known && diff <= 2000) return data;
     _log('synced lyrics are for a ${r.duration.inSeconds}s recording, this file is '
         '${song.duration.inSeconds}s → using them unsynced');
+    final keep = [for (var i = 0; i < data.lines.length; i++) if (data.lines[i].text.trim().isNotEmpty) i];
     return LyricsData(
-      lines: [
-        for (final l in data.lines)
-          if (l.text.trim().isNotEmpty) LyricLine(timestamp: Duration.zero, text: l.text),
-      ],
+      lines: [for (final i in keep) LyricLine(timestamp: Duration.zero, text: data.lines[i].text)],
       synced: false,
       source: data.source,
       provider: data.provider,
+      parts: [
+        for (final p in data.parts)
+          if (keep.indexWhere((i) => i >= p.index) >= 0) p.at(keep.indexWhere((i) => i >= p.index)),
+      ],
     );
   }
 
@@ -394,7 +399,7 @@ class LyricsService {
         artistName: 'Justin Bieber',
         albumName: '',
         duration: Duration.zero,
-        plainLyrics: info.lyrics,
+        plainLyrics: info.markedLyrics ?? info.lyrics,
         source: 'Bieberpedia',
       ),
     ];

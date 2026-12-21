@@ -1,3 +1,4 @@
+import '../lyrics/part_blocks.dart';
 import '../liner_notes/liner_notes.dart';
 import '../era/era_mode.dart';
 import '../versions/versions.dart';
@@ -461,6 +462,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         fallback: Column(
         children: [
           DiffMarks(song: ref.watch(currentSongProvider).valueOrNull, duration: duration),
+          if (ref.watch(featureProvider(Feature.songParts)))
+            PartBlocks(song: ref.watch(currentSongProvider).valueOrNull, duration: duration),
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               activeTrackColor: AppColors.textPrimary,

@@ -74,9 +74,10 @@ class LrcParser {
       }
       if (stamps.isEmpty) continue;
 
-      final text = rest.replaceAll(_wordTimestampRegex, '').trim();
+      final text = rest.replaceAll(_wordTimestampRegex, '').replaceAll(RegExp(r'\s{2,}'), ' ').trim();
+      final words = _wordTimestampRegex.hasMatch(rest) ? rest.trim() : null;
       for (final ts in stamps) {
-        lyrics.add(LyricLine(timestamp: ts, text: text));
+        lyrics.add(LyricLine(timestamp: ts, text: text, words: words));
       }
     }
 
@@ -108,7 +109,7 @@ class LrcParser {
   static String toLrc(List<LyricLine> lyrics) {
     final buffer = StringBuffer();
     for (final line in lyrics) {
-      buffer.writeln(line.formattedTimestamp + line.text);
+      buffer.writeln(line.formattedTimestamp + (line.words ?? line.text));
     }
     return buffer.toString();
   }

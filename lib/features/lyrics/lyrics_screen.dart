@@ -1,3 +1,4 @@
+import 'part_blocks.dart';
 import '../../services/app_features.dart';
 import '../../services/web_lyrics_sources.dart';
 import '../bp_versions/bp_versions.dart';
@@ -326,6 +327,8 @@ class _TopBar extends ConsumerWidget {
                 ),
               if (data.isNotEmpty && data.synced) _item('animated', Icons.auto_awesome_rounded, 'Animated lyrics'),
               _item('search', Icons.search_rounded, 'Search online'),
+              if (data.isNotEmpty && AppFeatures.isOn(Feature.songParts))
+                _item('parts', Icons.queue_music_rounded, 'Get song parts from the web'),
               if (song != null && BieberpediaSource.isBieberSong(song!) && AppFeatures.isOn(Feature.bpVersions))
                 _item('bpversion', Icons.layers_rounded, 'Change version (Bieberpedia)'),
               if (data.isNotEmpty && !data.isSavedToFile)
@@ -384,6 +387,9 @@ class _TopBar extends ConsumerWidget {
         break;
       case 'bpversion':
         showBpVersionPicker(context, s);
+        break;
+      case 'parts':
+        await getPartsFromWeb(context, s, data);
         break;
       case 'save':
         saveLyricsWithFeedback(context, s, data);

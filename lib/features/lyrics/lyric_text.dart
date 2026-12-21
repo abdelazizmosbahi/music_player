@@ -1,3 +1,4 @@
+import '../../data/models/song_parts.dart';
 import 'package:flutter/material.dart';
 
 final _bgv = RegExp(r'\(([^)]*)\)');
@@ -26,7 +27,7 @@ class LyricText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = DefaultTextStyle.of(context).style;
-    final display = text.isEmpty ? '♪' : text;
+    final display = text.isEmpty ? '♪' : lyricDisplay(text);
     if (!display.contains('(')) {
       return Text(display, textAlign: align, maxLines: maxLines, overflow: overflow);
     }

@@ -24,6 +24,8 @@ enum Feature {
       Icons.account_tree_rounded, 'Player'),
   eraMode('Era mode', 'Each album era gets its own colors, font and moving background (Calm effects keeps it still)',
       Icons.palette_rounded, 'Player'),
+  songParts('Song parts and singer styles', 'Chorus, verse, bridge… and who sings each line, each with its own look',
+      Icons.queue_music_rounded, 'Player'),
   linerNotes('Liner notes live', 'Bieberpedia fact cards at the line they are about',
       Icons.sticky_note_2_outlined, 'Player'),
   collection('Collection tracker', 'Per era: which songs and versions you have and which are missing (Bieberpedia)',
@@ -111,7 +113,7 @@ const _hiddenInSimple = {
   Feature.playerShare, Feature.playerEq, Feature.fixInfoMenu, Feature.restoreInfo,
   Feature.moveSong, Feature.ringtoneMaker, Feature.downloads, Feature.tabFolders,
   Feature.tabGenres, Feature.artistPhotos, Feature.artistFilters, Feature.folderTapSelects,
-  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions, Feature.lyricsFind, Feature.versions, Feature.versionDiff, Feature.bpVersions, Feature.familyTree, Feature.eraMode, Feature.concerts, Feature.collection, Feature.linerNotes,
+  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions, Feature.lyricsFind, Feature.versions, Feature.versionDiff, Feature.bpVersions, Feature.familyTree, Feature.eraMode, Feature.concerts, Feature.collection, Feature.linerNotes, Feature.songParts,
 };
 
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {

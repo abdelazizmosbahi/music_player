@@ -169,6 +169,8 @@ class AutoSyncService {
         synced: true,
         source: data.source,
         provider: 'Auto-synced',
+        parts: data.parts, // headers stay out of the aligner, then come back
+        meta: data.meta,
       );
       final res = await LyricsService.instance.save(song, synced, requestPermission: false);
       _emit(song, AutoSyncPhase.done,

@@ -1,3 +1,4 @@
+import '../../data/models/song_parts.dart';
 import '../../services/tracklist_service.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -194,8 +195,8 @@ class _AnimatedLyricsStageState extends ConsumerState<AnimatedLyricsStage> with 
     final second = hsl.withHue((hsl.hue + 40) % 360).toColor();
     final idx = _idx;
     final lines = data.lines;
-    final text = idx >= 0 && idx < lines.length ? lines[idx].text : '';
-    final next = idx + 1 < lines.length ? lines[idx + 1].text : null;
+    final text = idx >= 0 && idx < lines.length ? lyricDisplay(lines[idx].text) : '';
+    final next = idx + 1 < lines.length ? lyricDisplay(lines[idx + 1].text) : null;
     final part = _part >= 0 && _part < _plan.length ? _plan[_part] : null;
     final scene = part?.scene ?? Scene.calmWaves;
     final energy = part == null || !part.chorus ? 0.0 : 1.0 + min(part.repeat, 3) * 0.5;

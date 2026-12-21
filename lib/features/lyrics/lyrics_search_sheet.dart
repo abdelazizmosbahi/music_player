@@ -1,3 +1,4 @@
+import '../../data/models/song_parts.dart';
 import '../bp_versions/bp_versions.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
@@ -282,7 +283,7 @@ class _LyricsSearchSheetState extends State<_LyricsSearchSheet> {
                         child: Text(DurationFormatter.format(l.timestamp),
                             style: AppTextStyles.bodySmallSecondary),
                       ),
-                    Expanded(child: Text(l.text.isEmpty ? '♪' : l.text)),
+                    Expanded(child: Text(l.text.isEmpty ? '♪' : lyricDisplay(l.text))),
                   ],
                 ),
               );

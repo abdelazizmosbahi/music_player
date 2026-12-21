@@ -1,3 +1,4 @@
+import '../data/models/song_parts.dart';
 import 'dart:async';
 import 'app_features.dart';
 import '../data/models/lyrics_data.dart';
@@ -110,7 +111,7 @@ class LockScreenLyrics {
     if (idx == _lastIndex) return;
     _lastIndex = idx;
 
-    final text = idx >= 0 ? lines[idx].text.trim() : '';
+    final text = idx >= 0 ? lyricDisplay(lines[idx].text).trim() : '';
     // Before the first line or on an instrumental gap show the artist again.
     _handler.setLyricLine(text.isEmpty ? (idx >= 0 ? '♪' : null) : text);
   }

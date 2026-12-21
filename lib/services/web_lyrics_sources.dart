@@ -177,8 +177,7 @@ class GeniusSource {
     if (parts.isEmpty) return null;
     var text = parts.join('\n');
     text = _removeExcluded(text);
-    text = text
-        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+    text = _keepMarkings(text.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n'))
         .replaceAll(RegExp(r'<[^>]+>'), '');
     text = decodeHtmlEntities(text)
         .split('\n')
@@ -187,6 +186,43 @@ class GeniusSource {
         .replaceAll(RegExp(r'\n{3,}'), '\n\n')
         .trim();
     return text.isEmpty ? null : text;
+  }
+
+  /// <i> → *x*, <b>/<strong> → **x** (who sings what on shared parts,
+  /// item 12), closed and reopened at line ends so every line is balanced.
+  static String _keepMarkings(String html) {
+    final out = StringBuffer();
+    var italic = false, bold = false;
+    final re = RegExp(r'<(/?)(i|em|b|strong)\b[^>]*>|\n', caseSensitive: false);
+    var last = 0;
+    for (final m in re.allMatches(html)) {
+      out.write(html.substring(last, m.start));
+      last = m.end;
+      if (m[0] == '\n') {
+        if (bold) out.write('**');
+        if (italic) out.write('*');
+        out.write('\n');
+        if (italic) out.write('*');
+        if (bold) out.write('**');
+        continue;
+      }
+      final close = m[1] == '/';
+      final isBold = const {'b', 'strong'}.contains(m[2]!.toLowerCase());
+      if (isBold) {
+        if (bold != !close) out.write('**');
+        bold = !close;
+      } else {
+        if (italic != !close) out.write('*');
+        italic = !close;
+      }
+    }
+    out.write(html.substring(last));
+    // Lines left with only markers ("**", "* *") become empty.
+    return out
+        .toString()
+        .split('\n')
+        .map((l) => l.replaceAll('*', '').trim().isEmpty ? l.replaceAll('*', '') : l)
+        .join('\n');
   }
 
   /// Index of the `</div>` closing the div that starts at [start].
@@ -277,6 +313,13 @@ class BieberpediaInfo {
   });
 
   bool get multi => versions.length > 1;
+
+  /// Lyrics with headers and singer markings (*x*, **x**) for the chosen
+  /// (or only) version; null when there are none.
+  String? get markedLyrics {
+    final v = versions.where((v) => v.name == chosen).firstOrNull ?? (versions.length == 1 ? versions.first : null);
+    return v?.marked;
+  }
 
   /// This info as seen through one version: its lyrics, its story + the page's.
   BieberpediaInfo pick(String? name) {
