@@ -1,3 +1,4 @@
+import '../challenge/one_second_challenge.dart';
 import '../../shared_widgets/letter_bar.dart' show AutoHideOnScroll;
 import '../../shared_widgets/alphabet_song_list.dart';
 import '../../core/back_dispatcher.dart';
@@ -188,6 +189,14 @@ class _HomeContent extends ConsumerWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (ref.watch(featureProvider(Feature.oneSecond)))
+                        IconButton(
+                          tooltip: 'One-second challenge',
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(builder: (_) => const OneSecondChallengeScreen()),
+                          ),
+                          icon: const Icon(Icons.quiz_rounded, size: 25),
+                        ),
                         if (ref.watch(featureProvider(Feature.downloads)))
                         IconButton(
                           tooltip: 'Downloads',
