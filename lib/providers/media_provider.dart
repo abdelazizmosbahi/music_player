@@ -94,8 +94,31 @@ final allSongsProvider = FutureProvider<List<Song>>((ref) async {
   final repo = ref.watch(mediaRepositoryProvider);
   final songs = await repo.getAllSongs();
   CustomCovers.setAll(songs); // covers set in the app show everywhere
+  SameTitle.update(songs);
   return songs;
 });
+
+/// Songs that exist as several files with the same title, artist and
+/// version (e.g. an MP3 and its converted M4A): lists show their format,
+/// so you can tell the copy from the original.
+class SameTitle {
+  static Set<String> _keys = {};
+  static String _key(Song s) => '${s.title.trim().toLowerCase()}|${s.artist.trim().toLowerCase()}|${s.version}';
+  static void update(List<Song> songs) {
+    final seen = <String>{}, dup = <String>{};
+    for (final s in songs) {
+      if (!seen.add(_key(s))) dup.add(_key(s));
+    }
+    _keys = dup;
+  }
+
+  /// "MP3", "M4A"… when this song shares its title with another file.
+  static String? formatOf(Song s) {
+    if (!_keys.contains(_key(s))) return null;
+    final dot = s.filePath.lastIndexOf('.');
+    return dot < 0 ? null : s.filePath.substring(dot + 1).toUpperCase();
+  }
+}
 
 final recentlyAddedProvider = FutureProvider<List<Song>>((ref) async {
   final repo = ref.watch(mediaRepositoryProvider);

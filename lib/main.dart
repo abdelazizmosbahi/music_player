@@ -1,7 +1,7 @@
 import 'services/tracklist_service.dart';
 import 'features/lyrics/lyric_scenes.dart' show loadCalmLyricEffects;
 import 'shared_widgets/alphabet_song_list.dart' show loadAlphabetStyle;
-import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit_config.dart';
+import 'package:ffmpeg_kit_flutter_new_audio/ffmpeg_kit_config.dart';
 import 'services/trash_service.dart';
 import 'services/loudness_service.dart';
 import 'services/custom_artist_photos.dart';

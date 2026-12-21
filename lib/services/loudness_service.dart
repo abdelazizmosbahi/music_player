@@ -1,7 +1,7 @@
 import 'task_queue.dart';
 import 'dart:async';
 import 'dart:math';
-import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_audio/ffmpeg_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/datasources/database_helper.dart';
 import '../data/models/song.dart';

@@ -108,6 +108,10 @@ class SongTile extends ConsumerWidget {
                           const SizedBox(width: 6),
                           VersionBadge(song.version, fontSize: 9),
                         ],
+                        if (SameTitle.formatOf(song) case final fmt?) ...[
+                          const SizedBox(width: 6),
+                          VersionBadge(fmt, fontSize: 9),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 2),

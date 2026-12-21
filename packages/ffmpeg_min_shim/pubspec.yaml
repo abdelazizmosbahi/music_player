@@ -1,0 +1,8 @@
+name: ffmpeg_kit_flutter_new_min
+description: Stand-in so whisper_ggml uses the app's FFmpeg (audio build, with MP3) instead of bundling a second FFmpeg.
+version: 2.1.0
+publish_to: none
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+dependencies:
+  ffmpeg_kit_flutter_new_audio: ^4.0.0

@@ -1,6 +1,6 @@
 import 'dart:io';
-import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
-import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
+import 'package:ffmpeg_kit_flutter_new_audio/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_audio/return_code.dart';
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
 import '../data/datasources/database_helper.dart';
@@ -11,6 +11,8 @@ import 'native_bridge.dart';
 import 'task_queue.dart';
 
 enum ConvertFormat {
+  mp3_192('MP3 192 kbps', 'mp3', 192, lossless: false),
+  mp3_320('MP3 320 kbps', 'mp3', 320, lossless: false),
   aac192('M4A / AAC 192 kbps', 'm4a', 192, lossless: false),
   aac256('M4A / AAC 256 kbps', 'm4a', 256, lossless: false),
   flac('FLAC (lossless)', 'flac', 0, lossless: true),
@@ -35,6 +37,7 @@ enum ConvertFormat {
   }
 
   List<String> codecArgs() => switch (this) {
+        ConvertFormat.mp3_192 || ConvertFormat.mp3_320 => ['-c:a', 'libmp3lame', '-b:a', '${kbps}k', '-id3v2_version', '3'],
         ConvertFormat.aac192 || ConvertFormat.aac256 => ['-c:a', 'aac', '-b:a', '${kbps}k'],
         ConvertFormat.flac => ['-c:a', 'flac'],
         ConvertFormat.wav => ['-c:a', 'pcm_s16le'],
@@ -78,8 +81,9 @@ Future<void> showConvertSheet(BuildContext context, List<Song> songs) async {
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 4, 16, 16),
               child: Text(
-                'A copy is made next to the original, which is never changed. Converting an MP3 or other '
-                'compressed file to FLAC or WAV makes it bigger but does not improve the quality.',
+                'A copy is made next to the original, which is never changed or replaced. Converting an MP3 or '
+                'other compressed file to FLAC or WAV (or to a higher MP3 bitrate) makes it bigger but does not '
+                'improve the quality.',
                 style: TextStyle(color: AppColors.textTertiary, fontSize: 12),
               ),
             ),
@@ -105,12 +109,14 @@ Future<void> convertSong(Song s, ConvertFormat f) async {
   final src = File(s.filePath);
   final dot = s.filePath.lastIndexOf('.');
   final base = dot > 0 ? s.filePath.substring(0, dot) : s.filePath;
+  // Never touch the original: the copy always gets a new, unused name.
   var out = File('$base.${f.ext}');
   var n = 2;
-  while (out.existsSync() || out.path == src.path) {
+  while (out.existsSync() || out.path.toLowerCase() == src.path.toLowerCase()) {
     out = File('$base ($n).${f.ext}');
     n++;
   }
+  final origSize = src.lengthSync();
   final session = await FFmpegKit.executeWithArguments([
     '-hide_banner', '-nostats', '-y', '-i', s.filePath,
     '-map', '0:a:0', if (f.keepsCover) ...['-map', '0:v?', '-c:v', 'copy', '-disposition:v', 'attached_pic'],
@@ -123,6 +129,9 @@ Future<void> convertSong(Song s, ConvertFormat f) async {
       if (out.existsSync()) out.deleteSync();
     } catch (_) {}
     throw "couldn't convert ${s.title}";
+  }
+  if (!src.existsSync() || src.lengthSync() != origSize) {
+    throw 'the original of ${s.title} changed — please check it';
   }
   await NativeBridge.scanFile(out.path);
 

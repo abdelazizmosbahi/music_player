@@ -49,7 +49,7 @@ dependencies:
   path_parsing: ^1.0.2
   file_picker: ^8.0.3
   whisper_ggml: 2.9.0
-  ffmpeg_kit_flutter_new_min: 2.1.0
+  ffmpeg_kit_flutter_new_audio: ^4.0.0
   youtube_player_iframe: 6.0.2
   url_launcher: ^6.3.3
 
@@ -105,3 +105,8 @@ flutter_native_splash:
         - ios:
             width: 200
             height: 200
+
+dependency_overrides:
+  # whisper_ggml asks for the "min" FFmpeg; give it the app's audio build instead.
+  ffmpeg_kit_flutter_new_min:
+    path: packages/ffmpeg_min_shim
