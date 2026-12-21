@@ -174,6 +174,18 @@ class NativeBridge {
   /// Asks Android to index audio files it doesn't know yet (copied by USB,
   /// some downloads) and watches the music folders while the app runs.
   /// Returns how many new files were found.
+  /// Tags read from the files themselves (for WAV, which Android's index
+  /// can't read). Embedded covers are saved into [artDir]; 'art' is the path.
+  static Future<Map<String, Map<String, dynamic>>> readTags(List<String> paths, {String? artDir}) async {
+    if (paths.isEmpty) return {};
+    try {
+      final r = await _channel.invokeMethod<Map>('readTags', {'paths': paths, 'artDir': artDir});
+      return {for (final e in (r ?? {}).entries) e.key as String: Map<String, dynamic>.from(e.value as Map)};
+    } catch (_) {
+      return {};
+    }
+  }
+
   static Future<int> syncFolders() async {
     try {
       return await _channel.invokeMethod<int>('syncFolders') ?? 0;

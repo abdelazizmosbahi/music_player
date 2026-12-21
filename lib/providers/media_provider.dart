@@ -1,3 +1,4 @@
+import '../services/backup_service.dart';
 import '../services/native_bridge.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -249,6 +250,7 @@ void refreshNow() {
   for (final p in _dataProviders) {
     c.invalidate(p);
   }
+  BackupService.schedule();
 }
 
 /// Force-refresh all data by invalidating all providers.
@@ -263,4 +265,5 @@ void refreshAllData(WidgetRef ref) {
   ref.invalidate(playlistsProvider);
   ref.invalidate(hasMediaProvider);
   ref.invalidate(searchResultsProvider);
+  BackupService.schedule();
 }

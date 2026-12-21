@@ -66,10 +66,36 @@ class LocalMediaScanner {
         final s = _mapToSong(a);
         out.add(ms == (a.duration ?? 0) ? s : s.copyWith(duration: Duration(milliseconds: ms)));
       }
-      return out;
+      return _withWavTags(out);
     } catch (e) {
       return [];
     }
+  }
+
+  /// Android's index can't read WAV tags: take title, artist, album, genre,
+  /// year, version and the embedded cover from the file itself.
+  Future<List<Song>> _withWavTags(List<Song> songs) async {
+    final wavs = [for (final s in songs) if (s.filePath.toLowerCase().endsWith('.wav')) s.filePath];
+    if (wavs.isEmpty) return songs;
+    final artDir = '${(await getApplicationDocumentsDirectory()).path}/cover_art';
+    final tags = await NativeBridge.readTags(wavs, artDir: artDir);
+    if (tags.isEmpty) return songs;
+    String pick(dynamic v, String old) => (v is String && v.isNotEmpty) ? v : old;
+    return [
+      for (final s in songs)
+        if (tags[s.filePath] case final t?)
+          s.copyWith(
+            title: pick(t['title'], s.title),
+            artist: pick(t['artist'], s.artist),
+            album: pick(t['album'], s.album),
+            genre: pick(t['genre'], s.genre),
+            year: int.tryParse('${t['year'] ?? ''}'.split('-').first) ?? s.year,
+            version: pick(t['version'], s.version),
+            albumArtPath: s.albumArtPath ?? t['art'] as String?,
+          )
+        else
+          s,
+    ];
   }
 
   /// Scans for songs by a specific artist.

@@ -1,3 +1,6 @@
+import '../providers/media_provider.dart';
+import '../services/auto_rescan.dart';
+import '../services/backup_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/back_dispatcher.dart';
@@ -47,6 +50,13 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
   @override
   void initState() {
     super.initState();
+    // After a reinstall: offer to bring back the saved LocalWave data.
+    AutoRescan.instance.firstScan.future.then((_) async {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (!mounted) return;
+      await BackupService.offerRestoreIfNeeded(context);
+      refreshNow();
+    });
     _screens = const [
       HomeScreen(),
       SearchScreen(),

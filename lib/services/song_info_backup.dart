@@ -21,6 +21,13 @@ class SongInfoBackup {
 
   static Future<File> _file() async => File('${(await _dir()).path}/backups.json');
 
+  /// Reads the backups again (after a restore).
+  static Future<void> reload() async {
+    _loaded = false;
+    _all = {};
+    await load();
+  }
+
   static Future<void> load() async {
     if (_loaded) return;
     try {

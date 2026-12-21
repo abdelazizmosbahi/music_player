@@ -256,6 +256,10 @@ class MainActivity : AudioServiceActivity() {
 
         Logger.getLogger("org.jaudiotagger").level = Level.OFF
         TagOptionSingleton.getInstance().isAndroid = true
+        // WAV: read ID3 (or the INFO chunk when there's no ID3), and save both,
+        // so other apps and a reinstalled LocalWave see the same info.
+        TagOptionSingleton.getInstance().wavOptions = org.jaudiotagger.audio.wav.WavOptions.READ_ID3_UNLESS_ONLY_INFO
+        TagOptionSingleton.getInstance().wavSaveOptions = org.jaudiotagger.audio.wav.WavSaveOptions.SAVE_BOTH
 
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "localwave/native")
         channel = ch
@@ -324,6 +328,13 @@ class MainActivity : AudioServiceActivity() {
                                     tag.setField(art)
                                 }
                                 audio.commit()
+                                // Read the file back: some formats/files silently drop tags.
+                                val back = AudioFileIO.read(file).tag
+                                for ((key, value) in fields) {
+                                    if (value == null) continue
+                                    val now = back?.getFirst(key) ?: ""
+                                    if (now.trim() != value.trim()) throw IllegalStateException("The file didn't keep the new info")
+                                }
                                 // Refresh Android's media index so every app sees the new info.
                                 MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
                                 main.post { result.success(true) }
@@ -622,6 +633,38 @@ class MainActivity : AudioServiceActivity() {
                                         if (len > 0) out[p] = (len * 1000).toLong()
                                     } catch (_: Exception) {}
                                 }
+                            }
+                            main.post { result.success(out) }
+                        }
+                    }
+
+                    // Tags read straight from the files (Android's index can't
+                    // read WAV tags). Embedded covers are saved into artDir.
+                    "readTags" -> {
+                        val paths = call.argument<List<String>>("paths") ?: emptyList()
+                        val artDir = call.argument<String>("artDir")
+                        io.execute {
+                            val out = HashMap<String, Map<String, Any?>>()
+                            for (p in paths) {
+                                try {
+                                    val f = File(p)
+                                    val tag = AudioFileIO.read(f).tag ?: continue
+                                    fun g(k: FieldKey) = try { tag.getFirst(k)?.trim().orEmpty() } catch (_: Exception) { "" }
+                                    var art: String? = null
+                                    if (artDir != null) {
+                                        val data = try { tag.firstArtwork?.binaryData } catch (_: Exception) { null }
+                                        if (data != null && data.isNotEmpty()) {
+                                            val dest = File(artDir, "wav_${(p + f.length()).hashCode().toUInt()}.jpg")
+                                            if (!dest.exists()) { dest.parentFile?.mkdirs(); dest.writeBytes(data) }
+                                            art = dest.absolutePath
+                                        }
+                                    }
+                                    out[p] = mapOf(
+                                        "title" to g(FieldKey.TITLE), "artist" to g(FieldKey.ARTIST),
+                                        "album" to g(FieldKey.ALBUM), "genre" to g(FieldKey.GENRE),
+                                        "year" to g(FieldKey.YEAR), "version" to g(FieldKey.SUBTITLE), "art" to art,
+                                    )
+                                } catch (_: Exception) {}
                             }
                             main.post { result.success(out) }
                         }

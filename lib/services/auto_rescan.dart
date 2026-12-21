@@ -1,3 +1,4 @@
+import 'backup_service.dart';
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import '../providers/media_provider.dart';
@@ -15,6 +16,8 @@ class AutoRescan with WidgetsBindingObserver {
   bool _running = false;
   bool _again = false;
   bool _syncFirst = true;
+  /// Completes after the first library scan (the restore offer waits for it).
+  final firstScan = Completer<void>();
 
   void start() {
     WidgetsBinding.instance.addObserver(this);
@@ -28,6 +31,7 @@ class AutoRescan with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) schedule();
+    if (state == AppLifecycleState.paused) BackupService.save();
   }
 
   /// [sync]: first look on the storage for files Android hasn't indexed.
@@ -51,6 +55,7 @@ class AutoRescan with WidgetsBindingObserver {
       await rescanInBackground(onlyIfChanged: true);
     } catch (_) {
     } finally {
+      if (!firstScan.isCompleted) firstScan.complete();
       _running = false;
       if (_again) {
         _again = false;
