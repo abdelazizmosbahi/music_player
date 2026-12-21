@@ -434,6 +434,10 @@ class BieberpediaSource {
     return info;
   }
 
+  /// Public helpers for liner notes (item 21).
+  static String plainText(String w) => _plain(w, keepLines: true);
+  static Map<String, String> sectionsOf(String w) => _sections(w);
+
   /// Public helpers for the collection tracker (item 30).
   static String cleanTitle(Song s) => _cleanTitle(s.title, s.filePath);
   static String norm(String s) => _norm(s);

@@ -1,3 +1,4 @@
+import '../liner_notes/liner_notes.dart';
 import '../era/era_mode.dart';
 import '../versions/versions.dart';
 import '../transitions/pair_transitions.dart';
@@ -116,6 +117,13 @@ class _AlbumArtWithLyricsState extends ConsumerState<_AlbumArtWithLyrics> {
                       right: 0,
                       top: 0,
                       child: UpNextCard(song: widget.song),
+                    ),
+                  if (ref.watch(featureProvider(Feature.linerNotes)))
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      child: LinerNoteCard(song: widget.song),
                     ),
                 ],
               ),
@@ -739,6 +747,16 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 onTap: () {
                   Navigator.pop(context);
                   showEraPicker(this.context, song);
+                },
+              ),
+              if (AppFeatures.isOn(Feature.linerNotes))
+              ListTile(
+                leading: const Icon(Icons.sticky_note_2_outlined),
+                title: const Text('Liner notes'),
+                subtitle: const Text('Bieberpedia facts at their line; pin the others'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showLinerNotesSheet(this.context, ref, song);
                 },
               ),
               if (AppFeatures.isOn(Feature.versions))
