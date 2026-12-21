@@ -239,10 +239,10 @@ class _AlphabetSongListState extends State<AlphabetSongList> {
                   letters: _letters,
                   active: _dragLetter ?? scrollLetter,
                   onLetter: (l) {
-                    setState(() => _dragLetter = l);
+                    alphabetDial.value ? _dragLetter = l : setState(() => _dragLetter = l); // dial: no list rebuild per letter
                     _jumpTo(l);
                   },
-                  onEnd: () => setState(() => _dragLetter = null),
+                  onEnd: () => alphabetDial.value ? _dragLetter = null : setState(() => _dragLetter = null),
                 ),
               ),
             ),
@@ -338,7 +338,7 @@ class _AlphabetBarState extends State<AlphabetBar> with SingleTickerProviderStat
   VoidCallback get onEnd => widget.onEnd;
 
   // ─── Dial ───
-  static const _step = 26.0; // finger travel per letter
+  static const _step = 18.0; // finger travel per letter
   static const _dTheta = 0.27; // radians between letters on the arc
   static const _radius = 150.0;
   late final AnimationController _spin = AnimationController.unbounded(vsync: this)..addListener(_onSpin);
@@ -380,11 +380,11 @@ class _AlphabetBarState extends State<AlphabetBar> with SingleTickerProviderStat
 
   void _dialEnd(double velocity) {
     // A fling keeps turning, then snaps onto a letter.
-    final sim = FrictionSimulation(0.12, _r, velocity / _step);
+    final sim = FrictionSimulation(0.2, _r, velocity / _step);
     final end = sim.finalX.clamp(0.0, letters.length - 1.0).roundToDouble();
     _spin.value = _r;
     _spin
-        .animateWith(SpringSimulation(const SpringDescription(mass: 1, stiffness: 60, damping: 14), _r, end,
+        .animateWith(SpringSimulation(const SpringDescription(mass: 1, stiffness: 140, damping: 22), _r, end,
             velocity / _step))
         .whenComplete(() {
       _select(end);

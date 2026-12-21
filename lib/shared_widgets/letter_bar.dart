@@ -168,10 +168,10 @@ class _LetterBarScopeState extends State<LetterBarScope> {
                   letters: letters,
                   active: _drag ?? _current(),
                   onLetter: (l) {
-                    setState(() => _drag = l);
+                    alphabetDial.value ? _drag = l : setState(() => _drag = l); // dial: no list rebuild per letter
                     _jump(l);
                   },
-                  onEnd: () => setState(() => _drag = null),
+                  onEnd: () => alphabetDial.value ? _drag = null : setState(() => _drag = null),
                 ),
               ),
             ),

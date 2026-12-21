@@ -343,10 +343,10 @@ class _SongsTabState extends ConsumerState<SongsTab> {
                             letters: _letters,
                             active: _dragLetter ?? scrollLetter,
                             onLetter: (l) {
-                              setState(() => _dragLetter = l);
+                              alphabetDial.value ? _dragLetter = l : setState(() => _dragLetter = l); // dial: no list rebuild per letter
                               _jumpTo(l);
                             },
-                            onEnd: () => setState(() => _dragLetter = null)),
+                            onEnd: () => alphabetDial.value ? _dragLetter = null : setState(() => _dragLetter = null)),
                           ),
                         ),
                       ),
