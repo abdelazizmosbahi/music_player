@@ -1,3 +1,4 @@
+import 'swipe_cover.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import '../../services/playback_log.dart';
 import '../../shared_widgets/marquee_text.dart';
@@ -81,7 +82,8 @@ class _AlbumArtWithLyricsState extends ConsumerState<_AlbumArtWithLyrics> {
                     videoId: videoId,
                     width: MediaQuery.of(context).size.width - 32,
                   )
-                : FittedBox(
+                : () {
+                    final cover = FittedBox(
                     // Shrinks the cover if the chip + lyric line leave less room.
                     fit: BoxFit.scaleDown,
                     child: KeyedSubtree(
@@ -107,7 +109,11 @@ class _AlbumArtWithLyricsState extends ConsumerState<_AlbumArtWithLyrics> {
                 ],
               ),
             ),
-                  ),
+                    );
+                    return ref.watch(featureProvider(Feature.swipePlayer))
+                        ? SwipeCover(song: widget.song, size: widget.artSize, current: cover)
+                        : cover;
+                  }(),
           ),
         ),
         // Fixed-height slots: the cover keeps the same size whether or not

@@ -12,6 +12,8 @@ enum Feature {
       Icons.smart_display_rounded, 'Player'),
   songStories('Song stories', 'Facts about the song shown over the cover', Icons.auto_stories_rounded, 'Player'),
   upNextCard('"Up next" card', 'Shows the next song near the end of the current one', Icons.skip_next_rounded, 'Player'),
+  swipePlayer('Swipe the cover for next / previous', 'Swipe left for the next song, right for the previous one',
+      Icons.swipe_rounded, 'Player'),
   playerShare('Share button', 'Share the song file from the player', Icons.share_rounded, 'Player'),
   playerQueue('Queue button', 'Open the queue from the player', Icons.queue_music_rounded, 'Player'),
   playerEq('Equalizer button', 'Open the equalizer from the player', Icons.equalizer_rounded, 'Player'),

@@ -95,6 +95,7 @@ class AudioPlayerService {
 
   Song? get currentSong => _audioHandler.currentSong;
   Song? get upNext => _audioHandler.upNext;
+  Song? get previousSong => _audioHandler.previousSong;
   List<int> get upcomingIndices => _audioHandler.upcomingIndices;
   void moveUpcoming(int from, int to) => _audioHandler.moveUpcoming(from, to);
 
@@ -131,7 +132,7 @@ class AudioPlayerService {
   Future<void> stop() => _audioHandler.stop();
   Future<void> seek(Duration position) => _audioHandler.seek(position);
   Future<void> skipToNext() => _audioHandler.skipToNext();
-  Future<void> skipToPrevious() => _audioHandler.skipToPrevious();
+  Future<void> skipToPrevious({bool force = false}) => _audioHandler.skipToPrevious(force: force);
 
   /// Seeks forward or backward by [duration] (default 10 seconds).
   void seekRelative(Duration offset) {

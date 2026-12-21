@@ -207,6 +207,13 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     _publishQueue();
   }
 
+  /// The song before the current one in play order (shuffle aware).
+  Song? get previousSong {
+    if (_currentIndex < 0) return null;
+    final i = _prevIndex(wrap: _repeatMode == TrackRepeatMode.all);
+    return i == null || i == _currentIndex ? null : _queue[i];
+  }
+
   /// The song that will play after the current one (without advancing).
   Song? get upNext {
     final i = _peekNext();
@@ -797,8 +804,9 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> skipToPrevious() async {
-    if (_player.position > const Duration(seconds: 3)) {
+  Future<void> skipToPrevious({bool force = false}) async {
+    // [force] (swiping the cover): always go to the previous song.
+    if (!force && _player.position > const Duration(seconds: 3)) {
       await _player.seek(Duration.zero);
       return;
     }
