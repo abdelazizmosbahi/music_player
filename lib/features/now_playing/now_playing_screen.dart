@@ -1,3 +1,4 @@
+import '../versions/versions.dart';
 import '../transitions/pair_transitions.dart';
 import '../anniversary/release_days.dart';
 import '../vault/vault.dart';
@@ -314,6 +315,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 child: _AlbumArtWithLyrics(song: song, artSize: artSize),
               ),
               Expanded(flex: 2, child: _buildSongInfo(song)),
+              VersionSwitcher(song: song),
               _buildProgressBar(sliderPosition, duration, progress, audioService),
               Expanded(flex: 2, child: _buildControls(isPlaying, audioService)),
               _buildBottomActions(),
@@ -714,6 +716,16 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 onTap: () {
                   Navigator.pop(context);
                   showConvertSheet(this.context, [song]);
+                },
+              ),
+              if (AppFeatures.isOn(Feature.versions))
+              ListTile(
+                leading: const Icon(Icons.history_rounded),
+                title: const Text('Versions'),
+                subtitle: const Text('Link demo, leak, final… and switch at the same moment'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showVersionsSheet(this.context, ref, song);
                 },
               ),
               if (AppFeatures.isOn(Feature.pairTransitions))

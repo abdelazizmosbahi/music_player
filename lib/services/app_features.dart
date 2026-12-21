@@ -14,6 +14,8 @@ enum Feature {
   upNextCard('"Up next" card', 'Shows the next song near the end of the current one', Icons.skip_next_rounded, 'Player'),
   swipePlayer('Swipe the cover for next / previous', 'Swipe left for the next song, right for the previous one',
       Icons.swipe_rounded, 'Player'),
+  versions('Version time machine', 'Link demo / leak / final files of one song and switch between them at the same moment',
+      Icons.history_rounded, 'Player'),
   lyricsFind('Find by lyrics', 'Type or say a line: searches all saved lyrics and plays from that line (button in Search)',
       Icons.format_quote_rounded, 'Home'),
   pairTransitions('Your own transitions', 'For a pair of songs: where the first leaves, where the second comes in, and the style',
@@ -95,7 +97,7 @@ const _hiddenInSimple = {
   Feature.playerShare, Feature.playerEq, Feature.fixInfoMenu, Feature.restoreInfo,
   Feature.moveSong, Feature.ringtoneMaker, Feature.downloads, Feature.tabFolders,
   Feature.tabGenres, Feature.artistPhotos, Feature.artistFilters, Feature.folderTapSelects,
-  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions, Feature.lyricsFind,
+  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions, Feature.lyricsFind, Feature.versions,
 };
 
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {

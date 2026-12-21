@@ -774,6 +774,18 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     await _playCurrent();
   }
 
+  /// Swaps the current song for another file (another version of it) and
+  /// carries on at [at] with a short fade; the rest of the queue stays.
+  Future<void> swapCurrent(Song other, Duration at) async {
+    if (_currentIndex < 0 || _currentIndex >= _queue.length) return;
+    await fadeLevel(1, 0, const Duration(milliseconds: 220));
+    _queue[_currentIndex] = other;
+    _publishQueue();
+    await _playCurrent();
+    await _player.seek(at);
+    await fadeLevel(0, 1, const Duration(milliseconds: 400));
+  }
+
   /// Plays a single song, replacing the queue with all provided songs.
   Future<void> playSong(Song song, {List<Song>? fromList}) async {
     final songs = fromList ?? [song];
