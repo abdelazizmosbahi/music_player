@@ -56,6 +56,9 @@ final eras = <Era>[
 
 Era? eraByKey(String? k) => eras.where((e) => e.key == k).firstOrNull;
 
+/// [base] in the title font of era [key] (plain when there is none).
+TextStyle eraTitleStyle(String? key, TextStyle base) => eraByKey(key)?.font(base) ?? base;
+
 class EraMode {
   static const _prefs = 'era_override_v1';
   static final overrides = ValueNotifier<Map<String, String>>({}); // album → era key ('off' = none)

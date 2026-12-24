@@ -1,5 +1,8 @@
+import '../../shared_widgets/album_art_placeholder.dart';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
@@ -12,7 +15,8 @@ import '../era/era_mode.dart';
 
 /// Item 30: per era, which songs and versions you have and which are
 /// missing. Built from Bieberpedia album pages and the unreleased list,
-/// cached offline. A checklist only: names, status and notes, no links.
+/// cached offline. Entries link to your own files (found by title or
+/// located by you); there are no download links.
 class CollectionEra {
   final String key, name, look;
   final List<String> albums;
@@ -154,8 +158,77 @@ class CollectionParser {
       .replaceAll(RegExp(r'[^a-z0-9]+'), '');
 }
 
+/// How a file names a song: its title key, the same without bracket
+/// extras, and the version number ("[V2]", "v2", "(Version 2)").
+class TitleKey {
+  final String full, base;
+  final int? version;
+  /// The extras name another take of the song (remix, acoustic, live…).
+  final bool take;
+  const TitleKey(this.full, this.base, this.version, {this.take = false});
+  static final _take = RegExp(r'remix|acoustic|live|cappella|edit|instrumental|french|spanish|vocal|reprise|extended|radio|sped|slowed|piano|orchestral|stripped|remaster');
+
+  // Words that describe a file, not a different song.
+  static final _noise = RegExp(
+      r'\b(demo|solo|main|rough|mix|nomix|master|mastered|pass|writing|only|unreleased|leak|leaked|snippet|cdq|hq|og|final|remaster|remastered|audio|official|mp3|cover|explicit|clean|full|version|ver|jb|session|ref|reference|new|\d+k|\d+)\b');
+  static final _feat = RegExp(r'^\s*(feat|ft|with|prod)\b');
+
+  static String _alnum(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+
+  static TitleKey of(String title, {String? version}) {
+    var t = title.replaceAll('_', ' ');
+    final vm = RegExp(r'(?:\bv|\bversion\s*)(\d{1,2})\b', caseSensitive: false).firstMatch(t);
+    final v = int.tryParse(version?.replaceAll(RegExp(r'\D'), '') ?? '') ?? (vm == null ? null : int.parse(vm[1]!));
+    if (vm != null) t = t.replaceRange(vm.start, vm.end, ' ');
+    // Bracket parts: keep the ones that name a different take ("Remix",
+    // "Acoustic"), drop file talk ("Demo", "MP3 128K", "feat. X").
+    final extras = <String>[];
+    final base = t.replaceAllMapped(RegExp(r'[\(\[]([^\)\]]*)[\)\]]'), (m) {
+      final inner = m[1]!.toLowerCase();
+      if (!_feat.hasMatch(inner)) {
+        final left = inner.replaceAll(_noise, ' ').trim();
+        if (_alnum(left).isNotEmpty) extras.add(left);
+      }
+      return ' ';
+    });
+    var b = base.toLowerCase().replaceAll(RegExp(r'\s(feat|ft)\.?\s.*$'), '');
+    // Trailing file talk without brackets: "TIME FOR BED 04 MASTER JB",
+    // "Element 110121", "TOO MUCH demo". A first word that's a number stays.
+    final words = b.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    // Codes ("04", "110121") always go; a plain small number right after a
+    // one-word title stays ("Idea 5").
+    final cut = words.indexWhere((w) => RegExp(r'^\d+$').hasMatch(w));
+    if (cut > 0 &&
+        (words[cut].startsWith('0') || words[cut].length >= 4 || (words.length > 2 && cut == words.length - 1))) {
+      words.removeRange(cut, words.length);
+    }
+    while (words.length > 1 &&
+        !RegExp(r'^\d+$').hasMatch(words.last) && // "Idea 5" keeps its number
+        _noise.hasMatch(words.last) &&
+        _alnum(words.last.replaceAll(_noise, '')).isEmpty) {
+      words.removeLast();
+    }
+    b = words.join(' ');
+    final baseKey = _alnum(b);
+    final ex = extras.join(' ');
+    return TitleKey(baseKey + _alnum(ex), baseKey, v, take: _take.hasMatch(ex));
+  }
+}
+
+/// One entry's files: sure (title and version agree) or probable (same
+/// song, but the version or an extra like "(You Keep)" differs).
+class EntryFiles {
+  final List<Song> sure, probable;
+  final bool located; // picked by you
+  const EntryFiles(this.sure, this.probable, {this.located = false});
+  static const none = EntryFiles([], []);
+  bool get owned => sure.isNotEmpty;
+  List<Song> get all => [...sure, ...probable];
+}
+
 class Collection {
-  /// entry id → 'have' (ticked by you) or 'hide'. Backed up.
+  /// entry id → {path: 1, ...} files you located (renames follow them),
+  /// or the older 'have' tick. Backed up.
   static final marks = SongStore('collection');
   static Map<String, List<CollectionEntry>>? _unreleased;
 
@@ -209,14 +282,78 @@ class Collection {
     return (out, true);
   }
 
-  /// Your files per entry title key.
-  static Map<String, List<Song>> index(List<Song> all) {
-    final m = <String, List<Song>>{};
+  /// Bieberpedia notes give the leak's "OG Filename: X"; a file named after
+  /// it is that take.
+  static bool _ogName(CollectionEntry e, Song s) {
+    final og = RegExp(r'OG Filename:\s*(.+?)(?:\s+(?:Seen|Leaked|Recorded|Previewed|Snippet|Played|Found|Surfaced|Registered|Teased|Originally)\b|[.;]|$)')
+        .firstMatch(e.notes ?? '');
+    if (og == null) return false;
+    String n(String x) => x.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    final want = n(og[1]!);
+    return want.length >= 6 && n(s.filePath.split('/').last).contains(want);
+  }
+
+  /// Matches every entry of [list] to your files.
+  static Map<String, EntryFiles> match(List<CollectionEntry> list, List<Song> all) {
+    final byPath = {for (final s in all) s.filePath: s};
+    final full = <String, List<(Song, TitleKey)>>{}, base = <String, List<(Song, TitleKey)>>{};
     for (final s in all) {
       if (!BieberpediaSource.isBieberSong(s)) continue;
-      (m[CollectionParser.key(BieberpediaSource.cleanTitle(s))] ??= []).add(s);
+      final k = TitleKey.of(BieberpediaSource.cleanTitle(s));
+      if (k.base.isEmpty) continue;
+      (full[k.full] ??= []).add((s, k));
+      (base[k.base] ??= []).add((s, k));
     }
-    return m;
+    // Which versions each title has on the list, to place unnumbered files.
+    final versions = <String, Set<int>>{};
+    for (final e in list) {
+      final k = TitleKey.of(e.title, version: e.version);
+      if (k.version != null) (versions[k.full] ??= {}).add(k.version!);
+    }
+    // Files you located for one entry aren't offered for the others.
+    final taken = <String>{
+      for (final e in list)
+        if (marks[e.id] is Map) ...(marks[e.id] as Map).keys.cast<String>(),
+    };
+    final out = <String, EntryFiles>{};
+    for (final e in list) {
+      final m = marks[e.id];
+      if (m is Map && m.isNotEmpty) {
+        final files = [for (final p in m.keys) if (byPath[p] != null) byPath[p]!];
+        if (files.isNotEmpty) {
+          out[e.id] = EntryFiles(files, const [], located: true);
+          continue;
+        }
+      }
+      final k = TitleKey.of(e.title, version: e.version);
+      final sure = <Song>[], probable = <Song>[];
+      for (final (s, fk) in full[k.full] ?? const <(Song, TitleKey)>[]) {
+        if (taken.contains(s.filePath)) continue;
+        if (k.version == fk.version) {
+          sure.add(s);
+        } else if (k.version == null || fk.version == null) {
+          // "Camera" file vs "Camera V2" entry (or the reverse): only sure
+          // when the list has a single take of it.
+          // ...or when the file names this take's guest ("I'd Say V1" is the
+          // one with Quavo).
+          final guests = (e.feat ?? '').toLowerCase().split(RegExp(r',|&| and ')).map((g) => g.trim()).where((g) => g.length > 2);
+          final hay = '${s.artist} ${s.title} ${s.filePath.split('/').last}'.toLowerCase();
+          final sureTake = k.version == null ||
+              (versions[k.full]?.length ?? 0) <= 1 ||
+              guests.any(hay.contains) ||
+              _ogName(e, s);
+          (sureTake ? sure : probable).add(s);
+        }
+      }
+      if (sure.isEmpty && probable.isEmpty) {
+        for (final (s, fk) in base[k.base] ?? const <(Song, TitleKey)>[]) {
+          if (taken.contains(s.filePath) || k.take != fk.take) continue; // "Boyfriend (Acoustic)" isn't your studio "Boyfriend"
+          if (k.version == null || fk.version == null || fk.version == k.version) probable.add(s);
+        }
+      }
+      out[e.id] = EntryFiles(sure, probable);
+    }
+    return out;
   }
 }
 
@@ -238,41 +375,29 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
   Future<void> _load() async {
     await Collection.marks.load();
     final all = ref.read(allSongsProvider).valueOrNull ?? const <Song>[];
-    final idx = Collection.index(all);
     for (final era in collectionEras) {
       final list = await Collection.cached(era);
       if (list == null || !mounted) continue;
-      final shown = list.where((e) => Collection.marks[e.id] != 'hide').toList();
-      final have = shown.where((e) => idx.containsKey(CollectionParser.key(e.title)) || Collection.marks[e.id] == 'have');
-      setState(() => _counts[era.key] = (have.length, shown.length));
+      final m = Collection.match(list, all);
+      setState(() => _counts[era.key] = (list.where((e) => _owned(e, m[e.id])).length, list.length));
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final all = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
     return Scaffold(
       appBar: AppBar(title: const Text('Collection')),
       body: ListView(children: [
         const Padding(
           padding: EdgeInsets.fromLTRB(20, 4, 20, 12),
-          child: Text('Songs and versions per era from Bieberpedia, checked against your files. A checklist only.',
+          child: Text('Songs and versions per era from Bieberpedia, checked against your files.',
               style: TextStyle(color: Colors.white60)),
         ),
         for (final era in collectionEras)
           ListTile(
-            leading: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: eraByKey(era.look)?.colors ?? const [Colors.grey, Colors.black],
-                ),
-              ),
-            ),
-            title: Text(era.name),
+            leading: EraCover(era: era, songs: all, size: 48),
+            title: Text(era.name, style: eraTitleStyle(era.look, const TextStyle(fontSize: 17))),
             subtitle: Text(_counts[era.key] == null
                 ? 'Tap to load'
                 : 'You have ${_counts[era.key]!.$1} of ${_counts[era.key]!.$2}'),
@@ -297,7 +422,9 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
   }
 }
 
-enum _Filter { all, missing, have }
+bool _owned(CollectionEntry e, EntryFiles? f) => (f?.owned ?? false) || Collection.marks[e.id] == 'have';
+
+enum _Filter { all, missing, check, have }
 
 class EraCollectionScreen extends ConsumerStatefulWidget {
   final CollectionEra era;
@@ -308,7 +435,7 @@ class EraCollectionScreen extends ConsumerStatefulWidget {
 
 class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
   List<CollectionEntry>? _list;
-  bool _loading = true, _offline = false, _showHidden = false;
+  bool _loading = true, _offline = false;
   _Filter _filter = _Filter.all;
 
   @override
@@ -336,7 +463,25 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
     });
   }
 
-  Future<void> _details(CollectionEntry e, List<Song> files) async {
+  void _play(Song s, List<Song> queue) => ref.read(audioServiceProvider).playSong(s, fromList: queue);
+
+  /// Pick the files that are this entry (several for takes you keep apart).
+  Future<void> _locate(CollectionEntry e, EntryFiles f) async {
+    final all = ref.read(allSongsProvider).valueOrNull ?? const <Song>[];
+    final picked = await Navigator.of(context).push<Set<String>>(MaterialPageRoute(
+      builder: (_) => LocateSongScreen(
+        entry: e,
+        songs: all,
+        initial: {for (final s in f.located ? f.sure : const <Song>[]) s.filePath},
+        suggested: [...f.sure, ...f.probable],
+      ),
+    ));
+    if (picked == null) return;
+    await Collection.marks.put(e.id, picked.isEmpty ? null : {for (final p in picked) p: 1});
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _details(CollectionEntry e, EntryFiles f) async {
     final mark = Collection.marks[e.id];
     await showModalBottomSheet<void>(
       context: context,
@@ -345,44 +490,61 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${e.title}${e.version == null ? '' : ' · ${e.version}'}',
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 4),
-            Text([e.group, if (e.feat != null) 'with ${e.feat}', if (e.status != null) _status(e.status!)].join(' · '),
-                style: const TextStyle(color: Colors.white60)),
-            if (e.notes != null && e.notes!.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(e.notes!, style: const TextStyle(color: Colors.white70, height: 1.35)),
-            ],
-            const SizedBox(height: 14),
-            Text(files.isEmpty ? 'No file with this name in your library' : 'Your files',
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-            for (final f in files.take(5))
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text('• ${f.title}  (${f.album})',
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60)),
-              ),
-            const SizedBox(height: 14),
-            Wrap(spacing: 10, children: [
-              if (files.isEmpty)
-                FilledButton.tonal(
-                  onPressed: () {
-                    Collection.marks.put(e.id, mark == 'have' ? null : 'have');
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${e.title}${e.version == null ? '' : ' · ${e.version}'}',
+                  style: eraTitleStyle(widget.era.look, const TextStyle(fontSize: 22, fontWeight: FontWeight.w700))),
+              const SizedBox(height: 4),
+              Text([e.group, if (e.feat != null) 'with ${e.feat}', if (e.status != null) _status(e.status!)].join(' · '),
+                  style: const TextStyle(color: Colors.white60)),
+              if (e.notes != null && e.notes!.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(e.notes!, style: const TextStyle(color: Colors.white70, height: 1.35)),
+              ],
+              const SizedBox(height: 14),
+              Text(
+                  f.located
+                      ? 'Located by you'
+                      : f.sure.isNotEmpty
+                          ? 'Found in your library'
+                          : f.probable.isNotEmpty
+                              ? 'Maybe one of these (locate it to be sure)'
+                              : 'Not found in your library',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              for (final s in f.all.take(8))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  leading: const Icon(Icons.play_circle_fill_rounded, color: AppColors.accent),
+                  title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(s.filePath.replaceFirst(RegExp(r'^/storage/emulated/0/'), ''),
+                      maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                  onTap: () {
                     Navigator.pop(ctx);
+                    _play(s, f.all);
                   },
-                  child: Text(mark == 'have' ? 'Unmark' : 'I have it'),
                 ),
-              OutlinedButton(
-                onPressed: () {
-                  Collection.marks.put(e.id, mark == 'hide' ? null : 'hide');
-                  Navigator.pop(ctx);
-                },
-                child: Text(mark == 'hide' ? 'Show again' : 'Hide from list'),
-              ),
+              const SizedBox(height: 10),
+              Wrap(spacing: 10, runSpacing: 8, children: [
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _locate(e, f);
+                  },
+                  icon: const Icon(Icons.my_location_rounded, size: 18),
+                  label: Text(f.located ? 'Change files' : 'Locate song'),
+                ),
+                if (mark == 'have')
+                  OutlinedButton(
+                    onPressed: () {
+                      Collection.marks.put(e.id, null);
+                      Navigator.pop(ctx);
+                    },
+                    child: const Text('Remove old tick'),
+                  ),
+              ]),
             ]),
-          ]),
+          ),
         ),
       ),
     );
@@ -394,100 +556,291 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
   @override
   Widget build(BuildContext context) {
     final all = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
-    final idx = Collection.index(all);
     final list = _list ?? const <CollectionEntry>[];
+    final matched = Collection.match(list, all);
     final groups = <String, List<CollectionEntry>>{};
-    var have = 0, total = 0;
+    var have = 0, check = 0;
     for (final e in list) {
-      final mark = Collection.marks[e.id];
-      if (mark == 'hide' && !_showHidden) continue;
-      final owned = idx.containsKey(CollectionParser.key(e.title)) || mark == 'have';
-      if (mark != 'hide') {
-        total++;
-        if (owned) have++;
-      }
-      if (_filter == _Filter.missing && owned) continue;
+      final owned = _owned(e, matched[e.id]);
+      final maybe = !owned && (matched[e.id]?.probable.isNotEmpty ?? false);
+      if (owned) have++;
+      if (maybe) check++;
+      if (_filter == _Filter.missing && (owned || maybe)) continue;
+      if (_filter == _Filter.check && !maybe) continue;
       if (_filter == _Filter.have && !owned) continue;
       (groups[e.group] ??= []).add(e);
     }
+    final era = eraByKey(widget.era.look);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.era.name),
-        actions: [
-          IconButton(
-            tooltip: _showHidden ? 'Hide hidden entries' : 'Show hidden entries',
-            icon: Icon(_showHidden ? Icons.visibility_rounded : Icons.visibility_off_rounded),
-            onPressed: () => setState(() => _showHidden = !_showHidden),
-          ),
-          IconButton(tooltip: 'Refresh from Bieberpedia', icon: const Icon(Icons.refresh_rounded), onPressed: _refresh),
-        ],
-      ),
-      body: Column(children: [
-        if (_loading) const LinearProgressIndicator(minHeight: 2, color: AppColors.accent),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: Row(children: [
-            Expanded(
-              child: Text('You have $have of $total',
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+      body: EraCoverBackground(
+        era: widget.era,
+        songs: all,
+        child: CustomScrollView(slivers: [
+          SliverAppBar(
+            pinned: true,
+            expandedHeight: 200,
+            backgroundColor: (era?.colors.last ?? Colors.black).withValues(alpha: 0.9),
+            actions: [
+              IconButton(tooltip: 'Refresh from Bieberpedia', icon: const Icon(Icons.refresh_rounded), onPressed: _refresh),
+            ],
+            flexibleSpace: FlexibleSpaceBar(
+              titlePadding: const EdgeInsetsDirectional.only(start: 56, bottom: 14, end: 56),
+              title: Text(widget.era.name,
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: eraTitleStyle(widget.era.look, const TextStyle(fontSize: 22))),
+              background: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 70, 20, 50),
+                child: Align(alignment: Alignment.centerLeft, child: EraCover(era: widget.era, songs: all, size: 90)),
+              ),
             ),
-            for (final f in _Filter.values)
+          ),
+          SliverToBoxAdapter(
+            child: Column(children: [
+              if (_loading) const LinearProgressIndicator(minHeight: 2, color: AppColors.accent),
               Padding(
-                padding: const EdgeInsets.only(left: 4),
-                child: ChoiceChip(
-                  label: Text(switch (f) { _Filter.all => 'All', _Filter.missing => 'Missing', _Filter.have => 'Have' }),
-                  selected: _filter == f,
-                  onSelected: (_) => setState(() => _filter = f),
-                  visualDensity: VisualDensity.compact,
-                  showCheckmark: false,
-                  labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('You have $have of ${list.length}${check == 0 ? '' : ' · $check to check'}',
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
                 ),
               ),
-          ]),
-        ),
-        if (_offline && !_loading)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(list.isEmpty ? 'Offline and nothing saved yet. Connect once to build this list.' : 'Offline: showing the saved list',
-                style: const TextStyle(color: Colors.white54, fontSize: 12)),
-          ),
-        Expanded(
-          child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-            for (final g in groups.entries) ...[
               Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                child: Row(children: [
+                  for (final f in _Filter.values)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: ChoiceChip(
+                        label: Text(switch (f) {
+                          _Filter.all => 'All',
+                          _Filter.missing => 'Missing',
+                          _Filter.check => 'Check',
+                          _Filter.have => 'Have',
+                        }),
+                        selected: _filter == f,
+                        onSelected: (_) => setState(() => _filter = f),
+                        visualDensity: VisualDensity.compact,
+                        showCheckmark: false,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      ),
+                    ),
+                ]),
+              ),
+              if (_offline && !_loading)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(list.isEmpty ? 'Offline and nothing saved yet. Connect once to build this list.' : 'Offline: showing the saved list',
+                      style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                ),
+            ]),
+          ),
+          for (final g in groups.entries) ...[
+            SliverToBoxAdapter(
+              child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
                 child: Text(g.key.toUpperCase(),
-                    style: const TextStyle(color: AppColors.accent, letterSpacing: 1.5, fontSize: 12, fontWeight: FontWeight.w700)),
+                    style: TextStyle(color: era?.accent ?? AppColors.accent, letterSpacing: 1.5, fontSize: 12, fontWeight: FontWeight.w700)),
               ),
+            ),
+            SliverList.list(children: [
               for (final e in g.value)
                 Builder(builder: (_) {
-                  final files = idx[CollectionParser.key(e.title)] ?? const <Song>[];
-                  final mark = Collection.marks[e.id];
-                  final owned = files.isNotEmpty || mark == 'have';
+                  final f = matched[e.id] ?? EntryFiles.none;
+                  final owned = _owned(e, f);
                   return ListTile(
                     dense: true,
-                    leading: Icon(owned ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                        color: owned ? AppColors.accent : Colors.white38),
+                    leading: Icon(
+                        f.located
+                            ? Icons.my_location_rounded
+                            : owned
+                                ? Icons.check_circle_rounded
+                                : f.probable.isNotEmpty
+                                    ? Icons.help_outline_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                        color: owned ? (era?.accent ?? AppColors.accent) : Colors.white38),
                     title: Text('${e.title}${e.version == null ? '' : '  ${e.version}'}',
-                        style: TextStyle(color: mark == 'hide' ? Colors.white38 : null)),
+                        style: eraTitleStyle(widget.era.look, const TextStyle(fontSize: 15))),
                     subtitle: Text(
                       [
                         if (e.feat != null) 'with ${e.feat}',
                         if (e.status != null) _status(e.status!),
-                        if (files.isNotEmpty) '${files.length} file${files.length == 1 ? '' : 's'}',
-                        if (mark == 'have' && files.isEmpty) 'Marked by you',
-                        if (mark == 'hide') 'Hidden',
+                        if (f.located) 'Located · ${f.sure.length} file${f.sure.length == 1 ? '' : 's'}'
+                        else if (f.sure.isNotEmpty) '${f.sure.length} file${f.sure.length == 1 ? '' : 's'}'
+                        else if (f.probable.isNotEmpty) 'Maybe: ${f.probable.first.title}',
+                        if (Collection.marks[e.id] == 'have' && !f.owned) 'Ticked by you',
                       ].join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    onTap: () => _details(e, files),
+                    trailing: f.sure.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Play',
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            onPressed: () => _play(f.sure.first, f.sure),
+                          )
+                        : null,
+                    onTap: f.sure.length == 1 ? () => _play(f.sure.first, f.sure) : () => _details(e, f),
+                    onLongPress: () => _details(e, f),
                   );
                 }),
-            ],
+            ]),
+          ],
+          const SliverToBoxAdapter(child: SizedBox(height: 32)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Pick the files for one collection entry: suggestions first, then search.
+class LocateSongScreen extends StatefulWidget {
+  final CollectionEntry entry;
+  final List<Song> songs, suggested;
+  final Set<String> initial;
+  const LocateSongScreen({super.key, required this.entry, required this.songs, required this.initial, required this.suggested});
+  @override
+  State<LocateSongScreen> createState() => _LocateSongScreenState();
+}
+
+class _LocateSongScreenState extends State<LocateSongScreen> {
+  late final Set<String> _picked = {...widget.initial};
+  late final _q = TextEditingController(text: widget.entry.title);
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final words = _q.text.toLowerCase().split(RegExp(r'\s+')).where((w) => w.length > 1).toList();
+    final sugg = {for (final s in widget.suggested) s.filePath};
+    final hits = <Song>[
+      ...widget.suggested,
+      ...widget.songs.where((s) {
+        if (sugg.contains(s.filePath) || words.isEmpty) return false;
+        final hay = '${s.title} ${s.filePath.split('/').last}'.toLowerCase();
+        return words.every(hay.contains);
+      }).take(80),
+    ];
+    final picked = [for (final s in widget.songs) if (_picked.contains(s.filePath)) s];
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Locate ${widget.entry.title}${widget.entry.version == null ? '' : ' ${widget.entry.version}'}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, _picked), child: Text('Done (${_picked.length})')),
+        ],
+      ),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: TextField(
+            controller: _q,
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Search your files'),
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16),
+          child: Text('Tick every file that is this song. Tick several if you keep more than one take.',
+              style: TextStyle(color: Colors.white60, fontSize: 12)),
+        ),
+        Expanded(
+          child: ListView(children: [
+            for (final s in {...picked, ...hits})
+              CheckboxListTile(
+                value: _picked.contains(s.filePath),
+                onChanged: (on) => setState(() => on == true ? _picked.add(s.filePath) : _picked.remove(s.filePath)),
+                title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(s.filePath.replaceFirst(RegExp(r'^/storage/emulated/0/'), ''),
+                    maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                secondary: sugg.contains(s.filePath) ? const Icon(Icons.auto_awesome_rounded, size: 18) : null,
+                dense: true,
+              ),
           ]),
         ),
       ]),
     );
+  }
+}
+
+/// A song of yours whose cover stands for [era]: the official album first,
+/// then a file tagged "<Era> Era".
+Song? eraCoverSong(CollectionEra era, List<Song> songs) {
+  String n(String s) => s.toLowerCase().replaceAll(RegExp(r'\s*[\(\[].*$'), '').replaceAll(RegExp(r'[^a-z0-9]+'), '');
+  final albums = {for (final a in era.albums) n(a)};
+  final eraNames = {n(era.name), for (final u in era.unreleased) n(u)};
+  Song? second;
+  for (final s in songs) {
+    if (!BieberpediaSource.isBieberSong(s) || int.tryParse(s.id) == null) continue;
+    final a = n(s.album);
+    if (albums.contains(a)) return s;
+    if (second == null && a.endsWith('era') && eraNames.contains(a.substring(0, a.length - 3))) second = s;
+  }
+  return second;
+}
+
+class EraCover extends StatelessWidget {
+  final CollectionEra era;
+  final List<Song> songs;
+  final double size;
+  const EraCover({super.key, required this.era, required this.songs, this.size = 48});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = eraCoverSong(era, songs);
+    if (s != null) {
+      return AlbumArtPlaceholder(size: size, songId: int.tryParse(s.id), title: era.name, borderRadius: BorderRadius.circular(size * 0.16));
+    }
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(size * 0.16),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: eraByKey(era.look)?.colors ?? const [Colors.grey, Colors.black],
+        ),
+      ),
+    );
+  }
+}
+
+/// The era's own cover, blurred, behind a page.
+class EraCoverBackground extends StatelessWidget {
+  final CollectionEra era;
+  final List<Song> songs;
+  final Widget child;
+  const EraCoverBackground({super.key, required this.era, required this.songs, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = eraCoverSong(era, songs);
+    final id = s == null ? null : int.tryParse(s.id);
+    return Stack(fit: StackFit.expand, children: [
+      ColoredBox(color: eraByKey(era.look)?.colors.last ?? Colors.black),
+      if (id != null)
+        FutureBuilder<Uint8List?>(
+          future: ArtworkCache.load(id),
+          builder: (_, snap) => snap.data == null
+              ? const SizedBox.shrink()
+              : ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+                  child: Image.memory(snap.data!, fit: BoxFit.cover, gaplessPlayback: true),
+                ),
+        ),
+      const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x66000000), Color(0xCC000000), Color(0xEE000000)],
+          ),
+        ),
+      ),
+      child,
+    ]);
   }
 }
