@@ -124,6 +124,9 @@ class Instrumentals {
     return m;
   }
 
+  /// Every link at once: song path → its instrumental's path.
+  static Map<String, String> links(List<Song> all) => _links(all);
+
   static Song? _byPath(List<Song> all, String path) => all.where((s) => s.filePath == path).firstOrNull;
 
   /// The instrumental of [s] (null when none).

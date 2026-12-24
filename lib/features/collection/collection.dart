@@ -1,3 +1,5 @@
+import '../../services/app_features.dart';
+import 'era_organizer.dart';
 import 'package:flutter/foundation.dart';
 import '../instrumental/instrumental.dart';
 import '../now_playing/now_playing_screen.dart';
@@ -484,7 +486,17 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
   Widget build(BuildContext context) {
     final all = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
     return Scaffold(
-      appBar: AppBar(title: const Text('Collection')),
+      appBar: AppBar(title: const Text('Collection'), actions: [
+        if (AppFeatures.isOn(Feature.eraOrganizer))
+          IconButton(
+            tooltip: 'Organize by era',
+            icon: const Icon(Icons.drive_file_move_rounded),
+            onPressed: () async {
+              await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const EraOrganizerScreen()));
+              if (mounted) setState(() {});
+            },
+          ),
+      ]),
       body: ListView(children: [
         const Padding(
           padding: EdgeInsets.fromLTRB(20, 4, 20, 12),

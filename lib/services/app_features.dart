@@ -32,6 +32,8 @@ enum Feature {
       Icons.sticky_note_2_outlined, 'Player'),
   collection('Collection tracker', 'Per era: which songs and versions you have and which are missing (Bieberpedia)',
       Icons.fact_check_rounded, 'Library'),
+  eraOrganizer('Organize by era', 'Moves leaks to the era folder Bieberpedia gives them, instrumentals next to their song; lock files to keep them put',
+      Icons.drive_file_move_rounded, 'Library'),
   concerts('Build your own concert', 'Setlists with your versions, intro, interludes and encore, played as one show',
       Icons.stadium_rounded, 'Home'),
   lyricsFind('Find by lyrics', 'Type or say a line: searches all saved lyrics and plays from that line (button in Search)',
@@ -115,7 +117,7 @@ const _hiddenInSimple = {
   Feature.playerShare, Feature.playerEq, Feature.fixInfoMenu, Feature.restoreInfo,
   Feature.moveSong, Feature.ringtoneMaker, Feature.downloads, Feature.tabFolders,
   Feature.tabGenres, Feature.artistPhotos, Feature.artistFilters, Feature.folderTapSelects,
-  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions, Feature.lyricsFind, Feature.versions, Feature.versionDiff, Feature.bpVersions, Feature.familyTree, Feature.eraMode, Feature.concerts, Feature.collection, Feature.linerNotes, Feature.songParts, Feature.instrumentals,
+  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions, Feature.lyricsFind, Feature.versions, Feature.versionDiff, Feature.bpVersions, Feature.familyTree, Feature.eraMode, Feature.concerts, Feature.collection, Feature.linerNotes, Feature.songParts, Feature.instrumentals, Feature.eraOrganizer,
 };
 
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {

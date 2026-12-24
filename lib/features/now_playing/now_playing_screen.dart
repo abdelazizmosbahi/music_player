@@ -1,3 +1,5 @@
+import '../../services/web_lyrics_sources.dart';
+import '../collection/era_organizer.dart';
 import '../instrumental/instrumental.dart';
 import '../lyrics/part_blocks.dart';
 import '../liner_notes/liner_notes.dart';
@@ -726,6 +728,22 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                       .showSnackBar(SnackBar(content: Text('Original info restored $where')));
                 },
               ),
+              if (AppFeatures.isOn(Feature.eraOrganizer) && BieberpediaSource.isBieberSong(song))
+              Builder(builder: (_) {
+                final locked = EraOrganizer.isLocked(song);
+                return ListTile(
+                  leading: Icon(locked ? Icons.lock_rounded : Icons.lock_open_rounded),
+                  title: Text(locked ? 'Unlock file' : 'Lock file'),
+                  subtitle: Text(locked ? 'Organize by era never moves it' : 'Keep it where it is when organizing by era'),
+                  onTap: () async {
+                    Navigator.pop(context);
+                    await EraOrganizer.setLocked(song, !locked);
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(
+                        content: Text(locked ? '"${song.title}" can be organized again' : '"${song.title}" is locked: it stays where it is')));
+                  },
+                );
+              }),
               if (AppFeatures.isOn(Feature.moveSong))
               ListTile(
                 leading: const Icon(Icons.drive_file_move_rounded),
