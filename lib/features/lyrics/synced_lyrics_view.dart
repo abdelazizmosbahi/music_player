@@ -1,3 +1,4 @@
+import '../era/era_mode.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -183,6 +184,8 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> with Single
       letterSpacing: kind == PartKind.intro || kind == PartKind.outro ? 2.5 : null,
       fontStyle: kind == PartKind.bridge ? FontStyle.italic : null,
     );
+    // Lead lines in the album's lettering; featured singers keep their own look.
+    if (role == null || role == 0) style = eraLyricStyle(ref.read(currentSongProvider).valueOrNull, style);
     if (role == 1) style = GoogleFonts.playfairDisplay(textStyle: style, fontStyle: FontStyle.italic);
     if (role == 2) style = GoogleFonts.oswald(textStyle: style);
     final lead = who.lead == null ? (kind == PartKind.chorus ? Color.lerp(Colors.white, _tone(cover, 0), 0.35)! : Colors.white)
@@ -351,7 +354,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> with Single
                       child: AnimatedDefaultTextStyle(
                         duration: const Duration(milliseconds: 300),
                         curve: Curves.easeOut,
-                        style: AppTextStyles.headingLarge.copyWith(
+                        style: eraLyricStyle(song, AppTextStyles.headingLarge).copyWith(
                           fontSize: widget.fontSize,
                           height: 1.25,
                           fontWeight: FontWeight.w800,

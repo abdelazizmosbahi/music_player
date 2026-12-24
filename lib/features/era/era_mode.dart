@@ -64,10 +64,12 @@ final eras = <Era>[
       weight: FontWeight.w400),
   Era('purpose', 'Purpose', const [Color(0xFF7F7F7F), Color(0xFF0A0A0A)], const Color(0xFFEDEDED), 'Permanent Marker', null,
       weight: FontWeight.w400, spacing: 1, caps: true),
-  Era('changes', 'Changes', const [Color(0xFFB98E6E), Color(0xFF2A1F1A)], const Color(0xFFF2DCC8), 'Montserrat', null,
-      weight: FontWeight.w500, spacing: 4, caps: true),
-  Era('justice', 'Justice', const [Color(0xFF1C1C1C), Color(0xFF000000)], const Color(0xFFC9A86A), 'Archivo Black', null,
-      weight: FontWeight.w400, spacing: 2, caps: true),
+  // Changes: white graffiti-tag capitals, sharp triangular strokes (the C is a "<").
+  Era('changes', 'Changes', const [Color(0xFFE0453A), Color(0xFF3A0E0B)], const Color(0xFFFFE3DE), 'Sedgwick Ave Display', null,
+      weight: FontWeight.w400, spacing: 1, caps: true),
+  // Justice: ultra-heavy packed capitals with angled notches cut in.
+  Era('justice', 'Justice', const [Color(0xFF1E4E79), Color(0xFF050B14)], const Color(0xFF8FD3FF), 'Dela Gothic One', null,
+      weight: FontWeight.w400, spacing: 0, caps: true),
   Era('swag', 'SWAG', const [Color(0xFF555555), Color(0xFF000000)], const Color(0xFFD9D9D9), 'Cormorant Garamond', null,
       weight: FontWeight.w600, spacing: 3, caps: true),
   Era('swag2', 'SWAG II', const [Color(0xFFF4C2C2), Color(0xFF3A2526)], const Color(0xFFF4C2C2), 'DM Serif Display', null,
@@ -100,6 +102,10 @@ class EraFonts {
 
   static const choices = [
     FontChoice('Permanent Marker', weight: FontWeight.w400, spacing: 1, caps: true),
+    FontChoice('Sedgwick Ave Display', weight: FontWeight.w400, spacing: 1, caps: true),
+    FontChoice('Dela Gothic One', weight: FontWeight.w400, caps: true),
+    FontChoice('Rubik Mono One', weight: FontWeight.w400, caps: true),
+    FontChoice('Sedgwick Ave', weight: FontWeight.w400, caps: true),
     FontChoice('Rock Salt', weight: FontWeight.w400),
     FontChoice('Archivo Black', weight: FontWeight.w400, spacing: 2, caps: true),
     FontChoice('Anton', weight: FontWeight.w400, spacing: 1.5, caps: true),
@@ -137,6 +143,18 @@ Era? eraByKey(String? k) => eras.where((e) => e.key == k).firstOrNull;
 
 /// [base] in the title font of era [key] (plain when there is none).
 TextStyle eraTitleStyle(String? key, TextStyle base) => eraByKey(key)?.style(base) ?? base;
+
+/// Lyrics in the album's lettering: its font, with the lyrics' own size,
+/// weight and color (spacing capped so lines stay readable). Album eras only.
+TextStyle eraLyricStyle(Song? song, TextStyle base) {
+  final e = song == null ? null : EraMode.of(song);
+  if (e == null || !e.album) return base;
+  final s = e.style(base);
+  return s.copyWith(
+    fontWeight: base.fontWeight,
+    letterSpacing: ((s.letterSpacing ?? 0).clamp(-1.0, 1.0)).toDouble(),
+  );
+}
 
 /// [t] as era [key] writes titles.
 String eraTitleText(String? key, String t) => eraByKey(key)?.text(t) ?? t;

@@ -223,7 +223,7 @@ class _CurrentLyricLineState extends ConsumerState<_CurrentLyricLine> {
           child: DefaultTextStyle(
             key: ValueKey(text),
             style: text.isNotEmpty
-                ? AppTextStyles.headingSmall.copyWith(
+                ? eraLyricStyle(ref.watch(currentSongProvider).valueOrNull, AppTextStyles.headingSmall).copyWith(
                     color: AppColors.textPrimary,
                     fontSize: 20,
                     fontWeight: FontWeight.w700,

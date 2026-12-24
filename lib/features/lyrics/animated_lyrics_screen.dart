@@ -258,11 +258,14 @@ class _AnimatedLyricsStageState extends ConsumerState<AnimatedLyricsStage> with 
                         textAlign: TextAlign.center,
                         maxLines: 5,
                         text: TextSpan(
-                          style: TextStyle(
-                            fontSize: fontSize,
-                            height: 1.18,
-                            fontWeight: FontWeight.w900,
-                            shadows: const [Shadow(color: Colors.black54, blurRadius: 10, offset: Offset(0, 3))],
+                          style: eraLyricStyle(
+                            ref.read(currentSongProvider).valueOrNull,
+                            TextStyle(
+                              fontSize: fontSize,
+                              height: 1.18,
+                              fontWeight: FontWeight.w900,
+                              shadows: const [Shadow(color: Colors.black54, blurRadius: 10, offset: Offset(0, 3))],
+                            ),
                           ),
                           children: [
                             for (var i = 0; i < words.length; i++)
