@@ -1,3 +1,4 @@
+import 'fix_album_screen.dart';
 import '../../services/task_queue.dart';
 import '../../data/models/song.dart';
 import '../../core/utils/plural.dart';
@@ -52,6 +53,12 @@ class AlbumDetailScreen extends ConsumerWidget {
                 tooltip: 'Edit album info',
                 onPressed: () => _editAlbum(context, ref),
                 icon: const Icon(Icons.edit_rounded),
+              ),
+              IconButton(
+                tooltip: 'Fix album from internet',
+                onPressed: () => Navigator.of(context)
+                    .push(MaterialPageRoute<void>(builder: (_) => FixAlbumScreen(album: album))),
+                icon: const Icon(Icons.auto_fix_high_rounded),
               ),
               IconButton(
                 tooltip: 'Change album cover',
