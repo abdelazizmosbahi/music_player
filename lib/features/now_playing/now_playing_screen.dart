@@ -1,3 +1,4 @@
+import '../instrumental/instrumental.dart';
 import '../lyrics/part_blocks.dart';
 import '../liner_notes/liner_notes.dart';
 import '../era/era_mode.dart';
@@ -441,6 +442,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     ],
                   );
                 }),
+                InstrumentalSwitch(song: song),
               ],
             ),
           ),

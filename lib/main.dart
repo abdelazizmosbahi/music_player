@@ -1,3 +1,4 @@
+import 'features/instrumental/instrumental.dart';
 import 'features/era/era_mode.dart';
 import 'features/versions/versions.dart';
 import 'features/lyrics_find/lyrics_find.dart';
@@ -144,7 +145,8 @@ Future<void> _initAudioService() async {
     CarMode.start();
     unawaited(PairTransitions.start());
     unawaited(LyricsIndex.start());
-    unawaited(Versions.store.load()); // lyrics search index, built in the background
+    unawaited(Versions.store.load());
+    unawaited(Instrumentals.store.load()); // lyrics search index, built in the background
     unawaited(ReleaseDays.start()); // fills in release dates in the background
     // Full-screen player over the lock screen.
     LockScreenPlayerController.init(audioHandler);

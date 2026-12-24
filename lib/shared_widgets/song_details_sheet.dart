@@ -1,3 +1,4 @@
+import '../features/instrumental/instrumental.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
@@ -105,6 +106,7 @@ class _SongDetails extends StatelessWidget {
             row('Size', bytes > 0 ? _size(bytes) : ''),
             row('Added', '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}'),
             row('Plays', '${song.playCount}'),
+            InstrumentalInfo(song: song),
           ],
         ),
       ),

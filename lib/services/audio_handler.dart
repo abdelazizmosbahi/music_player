@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'loudness_service.dart';
 import 'playback_log.dart';
 import 'dart:async';
@@ -28,9 +29,146 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   final Map<AudioPlayer, AndroidLoudnessEnhancer> _boostOf = {};
   final Map<AudioPlayer, double> _gainOf = {};
 
-  /// The ONE place that sets a player's volume: song gain × [fade].
-  Future<void> _setLevel(AudioPlayer p, double fade) =>
-      p.setVolume((LoudnessService.volumeFor(_gainOf[p] ?? 0) * fade * _userFade).clamp(0.0, 1.0));
+  /// The ONE place that sets a player's volume: song gain × [fade]. With a
+  /// linked instrumental, [fade] is split between the song and it.
+  Future<void> _setLevel(AudioPlayer p, double fade) {
+    final a = _alt;
+    if (a != null && p == _altOwner) {
+      _ownerFade = fade;
+      a.setVolume(_vol(a, fade * _altMix));
+      return p.setVolume(_vol(p, fade * (1 - _altMix)));
+    }
+    return p.setVolume(_vol(p, fade));
+  }
+
+  double _vol(AudioPlayer p, double fade) =>
+      (LoudnessService.volumeFor(_gainOf[p] ?? 0) * fade * _userFade).clamp(0.0, 1.0);
+
+  // ─── Instrumental switch ────────────────────────────────────
+  /// The song's instrumental (or vocal) version plays beside it, silent and
+  /// in step; switching only moves the volume, so nothing stops or reloads.
+  AudioPlayer? _alt, _altOwner;
+  String? _altPath;
+  double _altMix = 0, _ownerFade = 1;
+  int _altLeadMs = 0;
+  bool _altCorrected = false;
+  DateTime _altChecked = DateTime(0);
+  StreamSubscription<bool>? _altPlaying;
+
+  /// Id of the song now heard as its other version (null = as it is).
+  final altSongId = BehaviorSubject<String?>.seeded(null);
+
+  /// Switches the playing song to [other] (its instrumental or vocal
+  /// version) or back, at the same moment.
+  Future<void> setAlt(Song other, bool on) async {
+    final song = currentSong;
+    if (song == null) return;
+    if (on && (_alt == null || _altPath != other.filePath || _altOwner != _player)) {
+      if (!await _loadAlt(other)) return;
+    }
+    final a = _alt;
+    if (a == null) return;
+    final owner = _altOwner!;
+    // Line the one coming in up first, while it is still silent.
+    await _syncAlt(force: true, silent: on ? a : owner, audible: on ? owner : a);
+    altSongId.add(on ? song.id : null);
+    final from = _altMix, to = on ? 1.0 : 0.0;
+    const steps = 8;
+    for (var i = 1; i <= steps; i++) {
+      _altMix = from + (to - from) * i / steps;
+      await _setLevel(owner, _ownerFade);
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+  }
+
+  bool _altLoading = false;
+
+  /// Loads [other] silently beside the playing song, so it is already in
+  /// step when you switch.
+  Future<void> prepareAlt(Song other) async {
+    if (_altLoading || (_alt != null && _altPath == other.filePath && _altOwner == _player)) return;
+    _altLoading = true;
+    try {
+      await _loadAlt(other);
+    } finally {
+      _altLoading = false;
+    }
+  }
+
+  Future<bool> _loadAlt(Song other) async {
+    await _dropAlt();
+    final owner = _player;
+    final a = _newPlayer();
+    try {
+      await a.setFilePath(other.filePath, initialPosition: owner.position);
+      await a.setVolume(0);
+      await _prepareLevel(a, other);
+      if (_eqOn) await _applyEq(a).timeout(const Duration(seconds: 1), onTimeout: () {});
+      if (owner != _player) {
+        await a.dispose();
+        return false;
+      }
+      _alt = a;
+      _altOwner = owner;
+      _altPath = other.filePath;
+      _altMix = 0;
+      _altPlaying = owner.playingStream.listen((playing) async {
+        if (_alt != a) return;
+        if (playing) {
+          unawaited(a.play()); // both paused at the same spot: just go on together
+        } else {
+          await a.pause();
+        }
+      });
+      return true;
+    } catch (_) {
+      await a.dispose();
+      return false;
+    }
+  }
+
+  /// Keeps the silent one on the audible one's beat (corrects drift).
+  Future<void> _syncAlt({bool force = false, AudioPlayer? silent, AudioPlayer? audible}) async {
+    final a = _alt, o = _altOwner;
+    if (a == null || o == null || !o.playing) return;
+    final now = DateTime.now();
+    if (!force && now.difference(_altChecked) < const Duration(milliseconds: 1500)) return;
+    _altChecked = now;
+    final hear = audible ?? (_altMix >= 0.5 ? a : o);
+    final quiet = silent ?? (_altMix >= 0.5 ? o : a);
+    final diff = (quiet.position - hear.position).inMilliseconds;
+    if (diff.abs() <= 50) {
+      _altCorrected = false;
+      return;
+    }
+    // Learn how far behind a seek lands, so the next one is closer.
+    // What is left right after a correction is how far a seek lands off:
+    // learn it, so the next correction lands closer.
+    if (_altCorrected && !force && diff.abs() < 400) _altLeadMs = (_altLeadMs - diff ~/ 2).clamp(-300, 300);
+    _altCorrected = !force;
+    _altChecked = now.add(const Duration(milliseconds: 1500)); // let it settle before measuring again
+    PlaybackLog.add('instrumental drift ${diff}ms → lead ${_altLeadMs}ms');
+    await quiet.seek(hear.position + Duration(milliseconds: _altLeadMs));
+    if (force) await Future<void>.delayed(const Duration(milliseconds: 300));
+  }
+
+  Future<void> _dropAlt() async {
+    final a = _alt;
+    if (a == null) return;
+    final owner = _altOwner;
+    _alt = null;
+    _altOwner = null;
+    _altPath = null;
+    _altMix = 0;
+    await _altPlaying?.cancel();
+    _altPlaying = null;
+    if (altSongId.value != null) altSongId.add(null);
+    if (owner != null) await _setLevel(owner, _ownerFade);
+    _eqOf.remove(a);
+    _boostOf.remove(a);
+    _gainOf.remove(a);
+    await a.dispose();
+  }
 
   /// Extra fade on top of everything (moments reel); 1 = normal.
   double _userFade = 1;
@@ -55,7 +193,14 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   void Function(Song? song, Duration from, Duration to)? onUserSeek;
 
   /// A seek the app makes itself (tracklist loops, reels): not one of yours.
-  Future<void> seekQuiet(Duration position) => _player.seek(position);
+  Future<void> seekQuiet(Duration position) {
+    _seekAlt(position);
+    return _player.seek(position);
+  }
+
+  void _seekAlt(Duration position) {
+    if (_alt != null && _altOwner == _player) _alt!.seek(position + Duration(milliseconds: _altLeadMs));
+  }
 
   /// Sets [p]'s gain for [song] before it plays: loud songs are turned
   /// down with the volume, quiet ones boosted by the enhancer.
@@ -175,6 +320,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       ))
       ..add(p.positionStream.listen((pos) {
         _position.add(pos);
+        if (_alt != null && p == _altOwner) _syncAlt();
         _watchJump(p, pos);
         _checkCrossfade(pos);
       }))
@@ -395,6 +541,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     incoming.play(); // already loaded → starts immediately
     _player = incoming;
     _standby = outgoing;
+    if (altSongId.value != null) altSongId.add(null); // the instrumental fades out with its song
     _currentIndex = _nextIndex(wrap: _repeatMode == TrackRepeatMode.all) ?? next;
     _loadToken++;
     _failures = 0;
@@ -494,6 +641,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   void _finishOutgoing(AudioPlayer p) {
+    if (p == _altOwner) unawaited(_dropAlt());
     p.stop();
     _setLevel(p, 1);
     p.setSpeed(1);
@@ -878,6 +1026,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> stop() async {
     _cancelCrossfade();
     _loadToken++;
+    await _dropAlt();
     await _player.stop();
     await super.stop();
   }
@@ -887,6 +1036,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     PlaybackLog.userSeek();
     PlaybackLog.add('user seek → ${position.inMilliseconds}');
     onUserSeek?.call(currentSong, _player.position, position);
+    _seekAlt(position);
     return _player.seek(position);
   }
 
@@ -999,6 +1149,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
     final token = ++_loadToken;
     final song = _queue[_currentIndex];
+    if (_alt != null) await _dropAlt();
     _lyricLine = null;
     _chapter = null;
     mediaItem.add(_songToMediaItem(song));
