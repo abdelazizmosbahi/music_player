@@ -69,6 +69,7 @@ Future<void> main() async {
   SongStore.onChanged = BackupService.schedule;
   unawaited(loadCalmLyricEffects());
   unawaited(EraMode.load());
+  unawaited(EraFonts.load());
   // FFmpeg keeps every past run's logs in memory: keep only a few.
   unawaited(FFmpegKitConfig.setSessionHistorySize(3));
   AutoRescan.instance.start();

@@ -435,6 +435,7 @@ class _StageScreenState extends ConsumerState<StageScreen> {
     };
     return Scaffold(
       body: EraBackground(
+        song: song,
         era: era,
         child: SafeArea(
           child: Padding(
@@ -458,10 +459,10 @@ class _StageScreenState extends ConsumerState<StageScreen> {
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 600),
                 child: Text(
-                  song?.title ?? '',
+                  era.text(song?.title ?? ''),
                   key: ValueKey(song?.filePath),
                   textAlign: TextAlign.center,
-                  style: era.font(const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: Colors.white, height: 1.1)),
+                  style: era.style(const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: Colors.white, height: 1.1)),
                 ),
               ),
               const SizedBox(height: 10),

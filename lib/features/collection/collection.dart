@@ -397,7 +397,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
         for (final era in collectionEras)
           ListTile(
             leading: EraCover(era: era, songs: all, size: 48),
-            title: Text(era.name, style: eraTitleStyle(era.look, const TextStyle(fontSize: 17))),
+            title: Text(eraTitleText(era.look, era.name), style: eraTitleStyle(era.look, const TextStyle(fontSize: 17))),
             subtitle: Text(_counts[era.key] == null
                 ? 'Tap to load'
                 : 'You have ${_counts[era.key]!.$1} of ${_counts[era.key]!.$2}'),
@@ -492,7 +492,7 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${e.title}${e.version == null ? '' : ' · ${e.version}'}',
+              Text(eraTitleText(widget.era.look, '${e.title}${e.version == null ? '' : ' · ${e.version}'}'),
                   style: eraTitleStyle(widget.era.look, const TextStyle(fontSize: 22, fontWeight: FontWeight.w700))),
               const SizedBox(height: 4),
               Text([e.group, if (e.feat != null) 'with ${e.feat}', if (e.status != null) _status(e.status!)].join(' · '),
@@ -585,7 +585,7 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
             ],
             flexibleSpace: FlexibleSpaceBar(
               titlePadding: const EdgeInsetsDirectional.only(start: 56, bottom: 14, end: 56),
-              title: Text(widget.era.name,
+              title: Text(eraTitleText(widget.era.look, widget.era.name),
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: eraTitleStyle(widget.era.look, const TextStyle(fontSize: 22))),
               background: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 70, 20, 50),
@@ -658,7 +658,7 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
                                     ? Icons.help_outline_rounded
                                     : Icons.radio_button_unchecked_rounded,
                         color: owned ? (era?.accent ?? AppColors.accent) : Colors.white38),
-                    title: Text('${e.title}${e.version == null ? '' : '  ${e.version}'}',
+                    title: Text(eraTitleText(widget.era.look, '${e.title}${e.version == null ? '' : '  ${e.version}'}'),
                         style: eraTitleStyle(widget.era.look, const TextStyle(fontSize: 15))),
                     subtitle: Text(
                       [

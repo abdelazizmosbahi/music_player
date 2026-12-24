@@ -116,7 +116,7 @@ class PlayerBackground extends ConsumerWidget {
       valueListenable: EraMode.overrides,
       builder: (_, __, ___) {
         final era = EraMode.of(song);
-        if (era != null) return EraBackground(era: era, child: child);
+        if (era != null) return EraBackground(era: era, song: song, child: child);
         return _themed(ref);
       },
     );

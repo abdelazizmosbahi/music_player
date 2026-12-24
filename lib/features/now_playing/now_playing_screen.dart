@@ -405,13 +405,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 Row(
                   children: [
                     Flexible(
-                      child: ValueListenableBuilder<Map<String, String>>(
-                        valueListenable: EraMode.overrides,
-                        builder: (_, __, ___) {
+                      child: ListenableBuilder(
+                        listenable: Listenable.merge([EraMode.overrides, EraFonts.picked]),
+                        builder: (_, __) {
                           final era = EraMode.of(song);
-                          return MarqueeText(song.title,
-                              key: ValueKey('t_${song.id}_${era?.key}'),
-                              style: era?.font(AppTextStyles.nowPlayingTitle) ?? AppTextStyles.nowPlayingTitle);
+                          return MarqueeText(era?.text(song.title) ?? song.title,
+                              key: ValueKey('t_${song.id}_${era?.key}_${era == null ? '' : EraFonts.of(era)}'),
+                              style: era?.style(AppTextStyles.nowPlayingTitle) ?? AppTextStyles.nowPlayingTitle);
                         },
                       ),
                     ),

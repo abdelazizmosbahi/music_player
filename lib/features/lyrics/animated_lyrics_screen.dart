@@ -1,3 +1,4 @@
+import '../era/era_mode.dart';
 import '../../data/models/song_parts.dart';
 import '../../services/tracklist_service.dart';
 import 'dart:math';
@@ -336,11 +337,16 @@ class AnimatedLyricsScreen extends ConsumerWidget {
                     icon: const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white, size: 30),
                   ),
                   Expanded(
-                    child: MarqueeText(
-                      song?.title ?? '',
-                      align: TextAlign.center,
-                      style: AppTextStyles.labelLarge.copyWith(color: Colors.white70),
-                    ),
+                    child: Builder(builder: (_) {
+                      // The album's title lettering (item 19), like its visualizers.
+                      final era = EraMode.of(song);
+                      final base = AppTextStyles.labelLarge.copyWith(color: Colors.white70);
+                      return MarqueeText(
+                        era?.text(song?.title ?? '') ?? song?.title ?? '',
+                        align: TextAlign.center,
+                        style: era?.style(base.copyWith(fontSize: 18)) ?? base,
+                      );
+                    }),
                   ),
                   const SizedBox(width: 48),
                 ],
