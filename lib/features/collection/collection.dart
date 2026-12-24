@@ -1,3 +1,5 @@
+import '../instrumental/instrumental.dart';
+import '../now_playing/now_playing_screen.dart';
 import '../../shared_widgets/album_art_placeholder.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -228,7 +230,8 @@ class EntryFiles {
 
 class Collection {
   /// entry id → {path: 1, ...} files you located (renames follow them),
-  /// or the older 'have' tick. Backed up.
+  /// 'none' (you don't have it, whatever was found) or the older 'have'
+  /// tick. Backed up.
   static final marks = SongStore('collection');
   static Map<String, List<CollectionEntry>>? _unreleased;
 
@@ -298,7 +301,8 @@ class Collection {
     final byPath = {for (final s in all) s.filePath: s};
     final full = <String, List<(Song, TitleKey)>>{}, base = <String, List<(Song, TitleKey)>>{};
     for (final s in all) {
-      if (!BieberpediaSource.isBieberSong(s)) continue;
+      // Instrumentals aren't the song (you can still locate one by hand).
+      if (!BieberpediaSource.isBieberSong(s) || Instrumentals.isInstrumental(s)) continue;
       final k = TitleKey.of(BieberpediaSource.cleanTitle(s));
       if (k.base.isEmpty) continue;
       (full[k.full] ??= []).add((s, k));
@@ -318,6 +322,10 @@ class Collection {
     final out = <String, EntryFiles>{};
     for (final e in list) {
       final m = marks[e.id];
+      if (m == 'none') {
+        out[e.id] = const EntryFiles([], [], located: true); // you said you don't have it
+        continue;
+      }
       if (m is Map && m.isNotEmpty) {
         final files = [for (final p in m.keys) if (byPath[p] != null) byPath[p]!];
         if (files.isNotEmpty) {
@@ -472,12 +480,18 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
       builder: (_) => LocateSongScreen(
         entry: e,
         songs: all,
-        initial: {for (final s in f.located ? f.sure : const <Song>[]) s.filePath},
+        // What was found is ticked already: untick what isn't this song.
+        initial: {for (final s in f.sure) s.filePath},
         suggested: [...f.sure, ...f.probable],
+        onPlay: (ctx, s) {
+          _play(s, [s]);
+          Navigator.of(ctx).push(MaterialPageRoute<void>(builder: (_) => const NowPlayingScreen()));
+        },
       ),
     ));
     if (picked == null) return;
-    await Collection.marks.put(e.id, picked.isEmpty ? null : {for (final p in picked) p: 1});
+    // Nothing ticked = you don't have it (not "find it again automatically").
+    await Collection.marks.put(e.id, picked.isEmpty ? 'none' : {for (final p in picked) p: 1});
     if (mounted) setState(() {});
   }
 
@@ -503,7 +517,9 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
               ],
               const SizedBox(height: 14),
               Text(
-                  f.located
+                  mark == 'none'
+                      ? 'You marked: not in your library'
+                      : f.located
                       ? 'Located by you'
                       : f.sure.isNotEmpty
                           ? 'Found in your library'
@@ -516,9 +532,9 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   leading: const Icon(Icons.play_circle_fill_rounded, color: AppColors.accent),
-                  title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  title: Text(s.title),
                   subtitle: Text(s.filePath.replaceFirst(RegExp(r'^/storage/emulated/0/'), ''),
-                      maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                      style: const TextStyle(fontSize: 11)),
                   onTap: () {
                     Navigator.pop(ctx);
                     _play(s, f.all);
@@ -532,8 +548,26 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
                     _locate(e, f);
                   },
                   icon: const Icon(Icons.my_location_rounded, size: 18),
-                  label: Text(f.located ? 'Change files' : 'Locate song'),
+                  label: Text(f.located || f.sure.isNotEmpty ? 'Change files' : 'Locate song'),
                 ),
+                if (mark == null && f.sure.isNotEmpty)
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Collection.marks.put(e.id, 'none');
+                      Navigator.pop(ctx);
+                    },
+                    icon: const Icon(Icons.remove_done_rounded, size: 18),
+                    label: const Text('Not mine: I don\'t have it'),
+                  ),
+                if (mark is Map || mark == 'none')
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Collection.marks.put(e.id, null);
+                      Navigator.pop(ctx);
+                    },
+                    icon: const Icon(Icons.undo_rounded, size: 18),
+                    label: const Text('Back to automatic'),
+                  ),
                 if (mark == 'have')
                   OutlinedButton(
                     onPressed: () {
@@ -650,7 +684,7 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
                   return ListTile(
                     dense: true,
                     leading: Icon(
-                        f.located
+                        f.located && owned
                             ? Icons.my_location_rounded
                             : owned
                                 ? Icons.check_circle_rounded
@@ -664,7 +698,8 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
                       [
                         if (e.feat != null) 'with ${e.feat}',
                         if (e.status != null) _status(e.status!),
-                        if (f.located) 'Located · ${f.sure.length} file${f.sure.length == 1 ? '' : 's'}'
+                        if (Collection.marks[e.id] == 'none') 'Marked: you don\'t have it'
+                        else if (f.located) 'Located · ${f.sure.length} file${f.sure.length == 1 ? '' : 's'}'
                         else if (f.sure.isNotEmpty) '${f.sure.length} file${f.sure.length == 1 ? '' : 's'}'
                         else if (f.probable.isNotEmpty) 'Maybe: ${f.probable.first.title}',
                         if (Collection.marks[e.id] == 'have' && !f.owned) 'Ticked by you',
@@ -697,7 +732,10 @@ class LocateSongScreen extends StatefulWidget {
   final CollectionEntry entry;
   final List<Song> songs, suggested;
   final Set<String> initial;
-  const LocateSongScreen({super.key, required this.entry, required this.songs, required this.initial, required this.suggested});
+  /// Plays the file and opens the player, to check it is the right one.
+  final void Function(BuildContext context, Song song)? onPlay;
+  const LocateSongScreen(
+      {super.key, required this.entry, required this.songs, required this.initial, required this.suggested, this.onPlay});
   @override
   State<LocateSongScreen> createState() => _LocateSongScreenState();
 }
@@ -724,7 +762,8 @@ class _LocateSongScreenState extends State<LocateSongScreen> {
         return words.every(hay.contains);
       }).take(80),
     ];
-    final picked = [for (final s in widget.songs) if (_picked.contains(s.filePath)) s];
+    // Order from what was ticked on opening, so a row never jumps when you tick it.
+    final picked = [for (final s in widget.songs) if (widget.initial.contains(s.filePath)) s];
     return Scaffold(
       appBar: AppBar(
         title: Text('Locate ${widget.entry.title}${widget.entry.version == null ? '' : ' ${widget.entry.version}'}'),
@@ -743,7 +782,7 @@ class _LocateSongScreenState extends State<LocateSongScreen> {
         ),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 16),
-          child: Text('Tick every file that is this song. Tick several if you keep more than one take.',
+          child: Text('Tick every file that is this song (several if you keep more than one take); untick what isn\'t. ▶ plays it and opens the player so you can check.',
               style: TextStyle(color: Colors.white60, fontSize: 12)),
         ),
         Expanded(
@@ -752,10 +791,21 @@ class _LocateSongScreenState extends State<LocateSongScreen> {
               CheckboxListTile(
                 value: _picked.contains(s.filePath),
                 onChanged: (on) => setState(() => on == true ? _picked.add(s.filePath) : _picked.remove(s.filePath)),
-                title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text(s.filePath.replaceFirst(RegExp(r'^/storage/emulated/0/'), ''),
-                    maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
-                secondary: sugg.contains(s.filePath) ? const Icon(Icons.auto_awesome_rounded, size: 18) : null,
+                title: Text(s.title),
+                // The whole path, never cut: the folder tells takes apart.
+                subtitle: Text(
+                    '${s.filePath.replaceFirst(RegExp(r'^/storage/emulated/0/'), '')}\n'
+                    '${s.duration.inMinutes}:${(s.duration.inSeconds % 60).toString().padLeft(2, '0')}'
+                    '${sugg.contains(s.filePath) ? ' · suggested' : ''}',
+                    style: const TextStyle(fontSize: 11)),
+                secondary: widget.onPlay == null
+                    ? null
+                    : IconButton(
+                        tooltip: 'Play and open the player',
+                        icon: const Icon(Icons.play_circle_outline_rounded, color: AppColors.accent),
+                        onPressed: () => widget.onPlay!(context, s),
+                      ),
+                controlAffinity: ListTileControlAffinity.trailing,
                 dense: true,
               ),
           ]),
