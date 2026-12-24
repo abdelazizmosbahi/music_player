@@ -41,37 +41,50 @@ class AlbumDetailScreen extends ConsumerWidget {
             expandedHeight: 280,
             pinned: true,
             backgroundColor: AppColors.background,
-            flexibleSpace: FlexibleSpaceBar(
-              background: _buildHeader(context, ref),
-              titlePadding: const EdgeInsets.only(left: 16, bottom: 16),
-              title: Text(album.title, style: AppTextStyles.headingMedium,
-                maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
+            flexibleSpace: LayoutBuilder(builder: (context, box) {
+              // 1 = header open, 0 = folded into the bar. Open, the title has
+              // the full width; folding, it moves between the back arrow and
+              // the buttons, never under them.
+              final top = MediaQuery.of(context).padding.top;
+              final open = ((box.maxHeight - kToolbarHeight - top) / (280 - kToolbarHeight)).clamp(0.0, 1.0);
+              return FlexibleSpaceBar(
+                background: _buildHeader(context, ref),
+                titlePadding: EdgeInsetsDirectional.only(
+                    start: 16 + 40 * (1 - open), end: 16 + 184 * (1 - open), bottom: 16),
+                title: Text(album.title, style: AppTextStyles.headingMedium,
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+              );
+            }),
             actions: [
               SelectButton(sel),
               IconButton(
-                tooltip: 'Edit album info',
-                onPressed: () => _editAlbum(context, ref),
-                icon: const Icon(Icons.edit_rounded),
-              ),
-              IconButton(
-                tooltip: 'Fix album from internet',
-                onPressed: () => Navigator.of(context)
-                    .push(MaterialPageRoute<void>(builder: (_) => FixAlbumScreen(album: album))),
-                icon: const Icon(Icons.auto_fix_high_rounded),
-              ),
-              IconButton(
-                tooltip: 'Change album cover',
-                onPressed: () => _changeCover(context, ref),
-                icon: const Icon(Icons.image_rounded),
-              ),
-              IconButton(
+                tooltip: 'Shuffle',
                 onPressed: () => ref.read(audioServiceProvider).playPlaylist(album.songs),
                 icon: const Icon(Icons.shuffle_rounded),
               ),
               IconButton(
+                tooltip: 'Play',
                 onPressed: () => ref.read(audioServiceProvider).playAll(album.songs),
                 icon: const Icon(Icons.play_circle_filled_rounded),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'More',
+                icon: const Icon(Icons.more_vert_rounded),
+                onSelected: (v) {
+                  switch (v) {
+                    case 'edit':
+                      _editAlbum(context, ref);
+                    case 'fix':
+                      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FixAlbumScreen(album: album)));
+                    case 'cover':
+                      _changeCover(context, ref);
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_rounded), title: Text('Edit album info'))),
+                  PopupMenuItem(value: 'fix', child: ListTile(leading: Icon(Icons.auto_fix_high_rounded), title: Text('Fix album from internet'))),
+                  PopupMenuItem(value: 'cover', child: ListTile(leading: Icon(Icons.image_rounded), title: Text('Change album cover'))),
+                ],
               ),
             ],
           ),

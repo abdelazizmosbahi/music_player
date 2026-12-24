@@ -1,3 +1,4 @@
+import '../instrumental/instrumental.dart';
 import 'family_tree.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -143,7 +144,7 @@ class VersionSwitcher extends ConsumerWidget {
       valueListenable: Versions.store.changes,
       builder: (_, __, ___) {
         final all = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
-        final others = Versions.linked(song, all);
+        final others = [...Versions.linked(song, all), if (_instrumentalPair(song, all) case (final o, _)) o];
         if (others.isEmpty) return const SizedBox.shrink();
         return Padding(
           padding: const EdgeInsets.only(bottom: 4),
@@ -170,7 +171,10 @@ Future<void> showVersionsSheet(BuildContext context, WidgetRef ref, Song song) a
       builder: (_, __, ___) {
         final all = ref.read(allSongsProvider).valueOrNull ?? const <Song>[];
         final linked = Versions.linked(song, all);
-        final sugg = Versions.suggestions(song, all);
+        final pair = _instrumentalPair(song, all);
+        // The instrumental has its own row: not a "maybe version".
+        final sugg = Versions.suggestions(song, all).where((s) => s.filePath != pair?.$1.filePath).toList();
+        final handler = ref.read(audioServiceProvider).handler;
         return ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.8),
           child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 20, 16, 24), children: [
@@ -189,7 +193,23 @@ Future<void> showVersionsSheet(BuildContext context, WidgetRef ref, Song song) a
             const SizedBox(height: 4),
             Text('Playing: ${Versions.label(song)}', style: const TextStyle(color: Colors.white60)),
             const SizedBox(height: 12),
-            if (linked.isEmpty)
+            if (pair != null)
+              ListTile(
+                leading: Icon(pair.$2 ? Icons.mic_rounded : Icons.piano_rounded, color: AppColors.accent),
+                title: Text(pair.$1.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(pair.$2 ? 'The song (vocals) · switches in step' : 'Instrumental · switches in step',
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  if (handler.currentSong?.filePath == song.filePath) {
+                    // Same moment, same beat: the Vocals / Instrumental switch.
+                    handler.setAlt(pair.$1, handler.altSongId.value != song.id);
+                  } else {
+                    ref.read(audioServiceProvider).playSong(pair.$1, fromList: [pair.$1]);
+                  }
+                },
+              ),
+            if (linked.isEmpty && pair == null)
               const Text('No linked versions yet.', style: TextStyle(color: Colors.white54)),
             for (final v in linked)
               ListTile(
@@ -233,6 +253,11 @@ Future<void> showVersionsSheet(BuildContext context, WidgetRef ref, Song song) a
     ),
   );
 }
+
+/// The linked instrumental (or, for an instrumental, its song) when that
+/// feature is on: (other, whether [song] is the instrumental).
+(Song, bool)? _instrumentalPair(Song song, List<Song> all) =>
+    AppFeatures.isOn(Feature.instrumentals) ? Instrumentals.pairOf(song, all) : null;
 
 /// One difference between two versions' lyrics (item 16). Times are where
 /// it sits in each file (-1 = that file has no timed lyrics there).
