@@ -45,13 +45,19 @@ const collectionEras = [
 class CollectionEntry {
   final String title, group;
   final String? version, feat, notes, status; // status: leaked / unleaked (unreleased only)
-  const CollectionEntry(this.title, this.group, {this.version, this.feat, this.notes, this.status});
-  String get id => '$group|$title|${version ?? ''}';
+  /// A demo, not the song itself: "Poo Bear demo", or just "Demo".
+  final String? demo;
+  const CollectionEntry(this.title, this.group, {this.version, this.feat, this.notes, this.status, this.demo});
+  // A demo has its own id: "Breathe" and "Breathe (Ed Sheeran demo)" are two entries.
+  String get id => '$group|$title|${version ?? ''}${demo == null ? '' : '|$demo'}';
   bool get unreleased => status != null;
+  /// Who sings the demo, when known ("Poo Bear").
+  String? get demoBy => demo == null || demo == 'Demo' ? null : demo!.replaceAll(RegExp(r'\s*demo$'), '');
   Map<String, dynamic> toJson() =>
-      {'t': title, 'g': group, 'v': version, 'f': feat, 'n': notes, 's': status};
+      {'t': title, 'g': group, 'v': version, 'f': feat, 'n': notes, 's': status, 'd': demo};
   static CollectionEntry fromJson(Map m) => CollectionEntry(m['t'] as String, m['g'] as String,
-      version: m['v'] as String?, feat: m['f'] as String?, notes: m['n'] as String?, status: m['s'] as String?);
+      version: m['v'] as String?, feat: m['f'] as String?, notes: m['n'] as String?, status: m['s'] as String?,
+      demo: m['d'] as String?);
 }
 
 class CollectionParser {
@@ -148,9 +154,29 @@ class CollectionParser {
       }
       final era = eraAt(at);
       (out[era] ??= []).add(CollectionEntry(title, 'Unreleased',
-          version: v, feat: _feat(line), notes: notes, status: status ?? 'unleaked'));
+          version: v, feat: _feat(line), notes: notes, status: status ?? 'unleaked', demo: demoOf(line, title, notes)));
     }
     return out;
+  }
+
+  /// "(ref. Poo Bear)" after the title, a title with "Demo", or notes
+  /// starting "Demo …" / "Reference demo …": a demo, with its singer when
+  /// the notes say ("made by Ne-Yo", "with Poo Bear vocals").
+  static String? demoOf(String line, String title, String? notes) {
+    // Read before cleaning: the "(ref. X)" sits in a {{small|…}} template.
+    final raw = line.replaceAllMapped(_link, (m) => m[2] ?? m[1]!).replaceAll(RegExp(r"'{2,}"), '');
+    final ref = RegExp(r'\(ref\.?\s*([^)]*)\)', caseSensitive: false).firstMatch(raw);
+    if (ref != null) {
+      final who = ref[1]!.trim();
+      return who.isEmpty ? 'Demo' : '$who demo';
+    }
+    if (RegExp(r'\bdemo\b', caseSensitive: false).hasMatch(title)) return 'Demo';
+    final n = notes ?? '';
+    if (!RegExp(r'^(?:original |reference )?demo\b', caseSensitive: false).hasMatch(n)) return null;
+    final who = RegExp(r"(?:(?:[Mm]ade|[Ss]ung|[Rr]ecorded|[Dd]emo)\s+by|\bwith)\s+((?:[A-Z][\w'\-]*\s?){1,3})")
+        .firstMatch(n.length > 80 ? n.substring(0, 80) : n);
+    final name = who?[1]?.trim().replaceAll(RegExp(r'\s+(Leaked|Part|Made|Sold|Seen)$'), '');
+    return name == null || name.isEmpty ? 'Demo' : '$name demo';
   }
 
   /// Title key that keeps "(Remix)" / "(Acoustic)" apart but drops "feat." parts.
@@ -222,8 +248,10 @@ class TitleKey {
 /// song, but the version or an extra like "(You Keep)" differs).
 class EntryFiles {
   final List<Song> sure, probable;
+  /// Demos of this song you have: not the song itself.
+  final List<Song> demos;
   final bool located; // picked by you
-  const EntryFiles(this.sure, this.probable, {this.located = false});
+  const EntryFiles(this.sure, this.probable, {this.located = false, this.demos = const []});
   static const none = EntryFiles([], []);
   bool get owned => sure.isNotEmpty;
   List<Song> get all => [...sure, ...probable];
@@ -301,9 +329,43 @@ class Collection {
     return want.length >= 6 && n(s.filePath.split('/').last).contains(want);
   }
 
+  static final _demoWord = RegExp(r'\b(demo|demos|ref|reference)\b|\bref\d', caseSensitive: false);
+
+  /// A demo or reference take: "Demo"/"ref" in the title, the file name or
+  /// its folder; what you said in the collection wins.
+  static bool isDemo(Song s) {
+    final o = marks['demo_files'];
+    if (o is Map && o[s.filePath] != null) return o[s.filePath] == 1;
+    return autoDemo(s);
+  }
+
+  static bool autoDemo(Song s) {
+    final parts = s.filePath.split('/');
+    final folder = parts.length > 1 ? parts[parts.length - 2] : '';
+    return _demoWord.hasMatch('${s.title} ${parts.last} $folder');
+  }
+
+  /// Say a file is (or isn't) a demo.
+  static Future<void> setDemo(Song s, bool demo) async {
+    await marks.load();
+    final m = Map<String, dynamic>.from(marks['demo_files'] as Map? ?? const {});
+    if (demo == autoDemo(s)) {
+      m.remove(s.filePath);
+    } else {
+      m[s.filePath] = demo ? 1 : 0;
+    }
+    await marks.put('demo_files', m.isEmpty ? null : m);
+  }
+
   /// Matches every entry of [list] to your files.
   static Map<String, EntryFiles> match(List<CollectionEntry> list, List<Song> all) {
     final byPath = {for (final s in all) s.filePath: s};
+    final demo = {for (final s in all) if (isDemo(s)) s.filePath};
+    // Several demo entries of one song: the singer's name tells them apart.
+    final demoEntries = <String, int>{};
+    for (final e in list) {
+      if (e.demo != null) demoEntries.update(TitleKey.of(e.title).base, (n) => n + 1, ifAbsent: () => 1);
+    }
     final full = <String, List<(Song, TitleKey)>>{}, base = <String, List<(Song, TitleKey)>>{};
     for (final s in all) {
       // Instrumentals aren't the song (you can still locate one by hand).
@@ -340,8 +402,30 @@ class Collection {
       }
       final k = TitleKey.of(e.title, version: e.version);
       final sure = <Song>[], probable = <Song>[];
+      if (e.demo != null) {
+        // A demo entry: only demo files of this song.
+        final by = e.demoBy?.toLowerCase();
+        for (final (s, fk) in base[k.base] ?? const <(Song, TitleKey)>[]) {
+          if (taken.contains(s.filePath) || !demo.contains(s.filePath)) continue;
+          if (k.version != null && fk.version != null && k.version != fk.version) continue;
+          final hay = '${s.artist} ${s.title} ${s.filePath}'.toLowerCase();
+          final named = by != null && hay.contains(by);
+          ((demoEntries[k.base] ?? 0) <= 1 || named ? sure : probable).add(s);
+        }
+        out[e.id] = EntryFiles(sure, probable);
+        continue;
+      }
+      // The song itself: demos are listed apart, never counted as it. (An
+      // unreleased song whose only leak is a demo, with no demo entry of
+      // its own, is that demo.)
+      final apart = !e.unreleased || (demoEntries[k.base] ?? 0) > 0;
+      bool isDemoFile(Song s) => apart && demo.contains(s.filePath);
+      final demos = [
+        for (final (s, _) in base[k.base] ?? const <(Song, TitleKey)>[])
+          if (!taken.contains(s.filePath) && isDemoFile(s)) s,
+      ];
       for (final (s, fk) in full[k.full] ?? const <(Song, TitleKey)>[]) {
-        if (taken.contains(s.filePath)) continue;
+        if (taken.contains(s.filePath) || isDemoFile(s)) continue;
         if (k.version == fk.version) {
           sure.add(s);
         } else if (k.version == null || fk.version == null) {
@@ -360,11 +444,11 @@ class Collection {
       }
       if (sure.isEmpty && probable.isEmpty) {
         for (final (s, fk) in base[k.base] ?? const <(Song, TitleKey)>[]) {
-          if (taken.contains(s.filePath) || k.take != fk.take) continue; // "Boyfriend (Acoustic)" isn't your studio "Boyfriend"
+          if (taken.contains(s.filePath) || isDemoFile(s) || k.take != fk.take) continue; // "Boyfriend (Acoustic)" isn't your studio "Boyfriend"
           if (k.version == null || fk.version == null || fk.version == k.version) probable.add(s);
         }
       }
-      out[e.id] = EntryFiles(sure, probable);
+      out[e.id] = EntryFiles(sure, probable, demos: demos);
     }
     return out;
   }
@@ -435,6 +519,16 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
   }
 }
 
+class _DemoBadge extends StatelessWidget {
+  const _DemoBadge();
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        decoration: BoxDecoration(border: Border.all(color: Colors.white54), borderRadius: BorderRadius.circular(4)),
+        child: const Text('DEMO', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1, color: Colors.white70)),
+      );
+}
+
 bool _owned(CollectionEntry e, EntryFiles? f) => (f?.owned ?? false) || Collection.marks[e.id] == 'have';
 
 enum _Filter { all, missing, check, have }
@@ -487,7 +581,7 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
         songs: all,
         // What was found is ticked already: untick what isn't this song.
         initial: {for (final s in f.sure) s.filePath},
-        suggested: [...f.sure, ...f.probable],
+        suggested: [...f.sure, ...f.probable, ...f.demos],
         onPlay: (ctx, s) {
           _play(s, [s]);
           Navigator.of(ctx).push(MaterialPageRoute<void>(builder: (_) => const NowPlayingScreen()));
@@ -514,8 +608,13 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
               Text(eraTitleText(widget.era.look, '${e.title}${e.version == null ? '' : ' · ${e.version}'}'),
                   style: eraTitleStyle(widget.era.look, const TextStyle(fontSize: 22, fontWeight: FontWeight.w700))),
               const SizedBox(height: 4),
-              Text([e.group, if (e.feat != null) 'with ${e.feat}', if (e.status != null) _status(e.status!)].join(' · '),
+              Text([e.group, if (e.demo != null) e.demo!, if (e.feat != null) 'with ${e.feat}', if (e.status != null) _status(e.status!)].join(' · '),
                   style: const TextStyle(color: Colors.white60)),
+              if (e.demo != null) ...[
+                const SizedBox(height: 6),
+                const Text('A demo of the song, not the song itself: only demo files count here.',
+                    style: TextStyle(color: Colors.white54, fontSize: 12)),
+              ],
               if (e.notes != null && e.notes!.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(e.notes!, style: const TextStyle(color: Colors.white70, height: 1.35)),
@@ -532,19 +631,12 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
                               ? 'Maybe one of these (locate it to be sure)'
                               : 'Not found in your library',
                   style: const TextStyle(fontWeight: FontWeight.w600)),
-              for (final s in f.all.take(8))
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  leading: const Icon(Icons.play_circle_fill_rounded, color: AppColors.accent),
-                  title: Text(s.title),
-                  subtitle: Text(s.filePath.replaceFirst(RegExp(r'^/storage/emulated/0/'), ''),
-                      style: const TextStyle(fontSize: 11)),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _play(s, f.all);
-                  },
-                ),
+              for (final s in f.all.take(8)) _fileTile(ctx, s, f.all),
+              if (f.demos.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                const Text('Demos you have (not the song itself)', style: TextStyle(fontWeight: FontWeight.w600)),
+                for (final s in f.demos.take(8)) _fileTile(ctx, s, f.demos),
+              ],
               const SizedBox(height: 10),
               Wrap(spacing: 10, runSpacing: 8, children: [
                 FilledButton.icon(
@@ -591,6 +683,34 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
   }
 
   static String _status(String s) => s == 'leaked' ? 'Leaked' : 'Not leaked';
+
+  /// A file in the details: tap plays it; the button says it is (or
+  /// isn't) a demo.
+  Widget _fileTile(BuildContext ctx, Song s, List<Song> queue) {
+    final demo = Collection.isDemo(s);
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      leading: const Icon(Icons.play_circle_fill_rounded, color: AppColors.accent),
+      title: Text(s.title),
+      subtitle: Text(s.filePath.replaceFirst(RegExp(r'^/storage/emulated/0/'), ''), style: const TextStyle(fontSize: 11)),
+      trailing: TextButton(
+        onPressed: () async {
+          Navigator.pop(ctx);
+          await Collection.setDemo(s, !demo);
+          if (!mounted) return;
+          setState(() {});
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(demo ? '"${s.title}" counts as the song again' : '"${s.title}" is a demo now: it no longer counts as the song')));
+        },
+        child: Text(demo ? 'Not a demo' : 'It\'s a demo'),
+      ),
+      onTap: () {
+        Navigator.pop(ctx);
+        _play(s, queue);
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -697,16 +817,24 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
                                     ? Icons.help_outline_rounded
                                     : Icons.radio_button_unchecked_rounded,
                         color: owned ? (era?.accent ?? AppColors.accent) : Colors.white38),
-                    title: Text(eraTitleText(widget.era.look, '${e.title}${e.version == null ? '' : '  ${e.version}'}'),
-                        style: eraTitleStyle(widget.era.look, const TextStyle(fontSize: 15))),
+                    title: Row(children: [
+                      Flexible(
+                        child: Text(eraTitleText(widget.era.look, '${e.title}${e.version == null ? '' : '  ${e.version}'}'),
+                            style: eraTitleStyle(widget.era.look, const TextStyle(fontSize: 15))),
+                      ),
+                      if (e.demo != null) ...[const SizedBox(width: 8), const _DemoBadge()],
+                    ]),
                     subtitle: Text(
                       [
+                        if (e.demo != null) e.demo!,
                         if (e.feat != null) 'with ${e.feat}',
                         if (e.status != null) _status(e.status!),
                         if (Collection.marks[e.id] == 'none') 'Marked: you don\'t have it'
                         else if (f.located) 'Located · ${f.sure.length} file${f.sure.length == 1 ? '' : 's'}'
                         else if (f.sure.isNotEmpty) '${f.sure.length} file${f.sure.length == 1 ? '' : 's'}'
-                        else if (f.probable.isNotEmpty) 'Maybe: ${f.probable.first.title}',
+                        else if (f.probable.isNotEmpty) 'Maybe: ${f.probable.first.title}'
+                        else if (f.demos.isNotEmpty) 'Only a demo: ${f.demos.first.title}',
+                        if (owned && f.demos.isNotEmpty) '+ ${f.demos.length} demo${f.demos.length == 1 ? '' : 's'}',
                         if (Collection.marks[e.id] == 'have' && !f.owned) 'Ticked by you',
                       ].join(' · '),
                       maxLines: 1,
@@ -801,6 +929,7 @@ class _LocateSongScreenState extends State<LocateSongScreen> {
                 subtitle: Text(
                     '${s.filePath.replaceFirst(RegExp(r'^/storage/emulated/0/'), '')}\n'
                     '${s.duration.inMinutes}:${(s.duration.inSeconds % 60).toString().padLeft(2, '0')}'
+                    '${Collection.isDemo(s) ? ' · demo' : ''}'
                     '${sugg.contains(s.filePath) ? ' · suggested' : ''}',
                     style: const TextStyle(fontSize: 11)),
                 secondary: widget.onPlay == null
