@@ -10,11 +10,24 @@ import 'package:path_provider/path_provider.dart';
 /// (song ids don't). Everything lives in `<app docs>/lw_store` and is copied
 /// into the backup folder, so it comes back after a reinstall.
 class SongStore {
-  SongStore._(this.name);
+  SongStore._(this.name, this.mirror);
   final String name;
 
+  /// Optional copy kept in your own folder (rewritten on every change and
+  /// read back after a reinstall), e.g. the collection in BIEBS.
+  final String? mirror;
+
   static final _stores = <String, SongStore>{};
-  factory SongStore(String name) => _stores.putIfAbsent(name, () => SongStore._(name));
+  factory SongStore(String name, {String? mirror}) => _stores.putIfAbsent(name, () => SongStore._(name, mirror));
+
+  static Future<Map<String, dynamic>?> _read(File f) async {
+    try {
+      if (!f.existsSync()) return null;
+      return Map<String, dynamic>.from(jsonDecode(await f.readAsString()) as Map);
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Called after every change (BackupService hooks in here).
   static VoidCallback? onChanged;
@@ -42,13 +55,27 @@ class SongStore {
   Future<File> _file() async => File('${(await dir()).path}/$name.json');
 
   Future<void> load() => _loading ??= () async {
+        var restored = false;
         try {
           final f = await _file();
           if (f.existsSync()) _data = Map<String, dynamic>.from(jsonDecode(await f.readAsString()) as Map);
+          // Your own copy (kept on every change, so it is never behind):
+          // after a reinstall, its entries come back. A missing copy is
+          // written now.
+          if (mirror != null) {
+            final m = await _read(File(mirror!));
+            if (m == null) {
+              restored = true;
+            } else if (m.keys.any((k) => !_data.containsKey(k))) {
+              _data = {...m, ..._data};
+              restored = true;
+            }
+          }
         } catch (e) {
           debugPrint('[SongStore:$name] $e');
         }
         _loaded = true;
+        if (restored) await _save();
         changes.value++;
       }();
 
@@ -77,6 +104,17 @@ class SongStore {
       await tmp.rename(f.path);
     } catch (e) {
       debugPrint('[SongStore:$name] $e');
+    }
+    if (mirror != null) {
+      try {
+        final m = File(mirror!);
+        await m.parent.create(recursive: true);
+        final tmp = File('${m.path}.tmp');
+        await tmp.writeAsString(const JsonEncoder.withIndent('  ').convert(_data));
+        await tmp.rename(m.path);
+      } catch (e) {
+        debugPrint('[SongStore:$name] mirror: $e');
+      }
     }
     onChanged?.call();
   }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import '../instrumental/instrumental.dart';
 import '../now_playing/now_playing_screen.dart';
 import '../../shared_widgets/album_art_placeholder.dart';
@@ -232,7 +233,11 @@ class Collection {
   /// entry id → {path: 1, ...} files you located (renames follow them),
   /// 'none' (you don't have it, whatever was found) or the older 'have'
   /// tick. Backed up.
-  static final marks = SongStore('collection');
+  static final marks = SongStore('collection',
+      // Your copy, kept with your Bieber files: survives uninstalls (debug builds keep theirs apart).
+      mirror: kDebugMode
+          ? '/storage/emulated/0/Documents/LocalWave/debug/collections.json'
+          : '/storage/emulated/0/ASIZ/1_emotion/1 emotion/BIEBS/collections.json');
   static Map<String, List<CollectionEntry>>? _unreleased;
 
   static Future<File> _file(String name) async {
