@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import '../features/instrumental/alt_align.dart';
 import 'loudness_service.dart';
 import 'playback_log.dart';
 import 'dart:async';
@@ -35,8 +35,8 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     final a = _alt;
     if (a != null && p == _altOwner) {
       _ownerFade = fade;
-      a.setVolume(_vol(a, fade * _altMix));
-      return p.setVolume(_vol(p, fade * (1 - _altMix)));
+      a.setVolume(_vol(a, fade * sin(_altMix * pi / 2)));
+      return p.setVolume(_vol(p, fade * cos(_altMix * pi / 2)));
     }
     return p.setVolume(_vol(p, fade));
   }
@@ -50,8 +50,9 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   AudioPlayer? _alt, _altOwner;
   String? _altPath;
   double _altMix = 0, _ownerFade = 1;
-  int _altLeadMs = 0;
-  bool _altCorrected = false;
+  /// How far the other version's recording is ahead of this one (ms):
+  /// measured once per pair (AltAlign), so the beats line up, not the clocks.
+  int _altOff = 0;
   DateTime _altChecked = DateTime(0);
   StreamSubscription<bool>? _altPlaying;
 
@@ -70,17 +71,22 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     }
     final owner = _altOwner;
     if (_alt == null || owner == null) return;
-    altSongId.add(on ? song.id : null);
-    // Already in step: only the volumes move, at once (a 3-step 30 ms
-    // ramp, so it doesn't click). Calls aren't awaited one by one: each
-    // round trip to the player would add delay.
+    // Already in step (lined up on the beat): a short crossfade, the
+    // voice fading out (or in) over the same music, so the switch isn't
+    // noticed. Equal power, so the loudness doesn't dip in the middle.
+    // Steps aren't awaited: the phone applies each player's volume on its
+    // own, and waiting on each would stretch the fade.
+    final a = _alt!;
     final from = _altMix, to = on ? 1.0 : 0.0;
     final token = ++_altSwitch;
-    for (var i = 1; i <= 3; i++) {
-      if (token != _altSwitch) return; // tapped again
-      _altMix = from + (to - from) * i / 3;
-      unawaited(_setLevel(owner, _ownerFade));
-      if (i < 3) await Future<void>.delayed(const Duration(milliseconds: 15));
+    altSongId.add(on ? song.id : null);
+    const steps = 12;
+    for (var i = 1; i <= steps; i++) {
+      if (token != _altSwitch || _alt != a) return; // tapped again
+      _altMix = from + (to - from) * i / steps;
+      unawaited(a.setVolume(_vol(a, _ownerFade * sin(_altMix * pi / 2))));
+      unawaited(owner.setVolume(_vol(owner, _ownerFade * cos(_altMix * pi / 2))));
+      if (i < steps) await Future<void>.delayed(const Duration(milliseconds: 33));
     }
   }
 
@@ -100,12 +106,25 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
+  static Duration _atLeast0(Duration d) => d.isNegative ? Duration.zero : d;
+
+  /// A song file, with exact seeking: Android otherwise guesses where a
+  /// seek lands in an MP3 from its bitrate, so the position says one
+  /// thing and you hear another (a song and its instrumental then sound
+  /// out of step, and parts don't start on the beat).
+  static AudioSource _source(String path) => ProgressiveAudioSource(Uri.file(path),
+      options: const ProgressiveAudioSourceOptions(
+          androidExtractorOptions: AndroidExtractorOptions(
+              constantBitrateSeekingEnabled: false, mp3Flags: AndroidExtractorOptions.flagMp3EnableIndexSeeking)));
+
   Future<bool> _loadAlt(Song other) async {
     await _dropAlt();
     final owner = _player;
+    final ownerPath = currentSong?.filePath;
     final a = _newPlayer();
+    _altOff = ownerPath == null ? 0 : (AltAlign.known(ownerPath, other.filePath) ?? 0);
     try {
-      await a.setFilePath(other.filePath, initialPosition: owner.position);
+      await a.setAudioSource(_source(other.filePath), initialPosition: _atLeast0(owner.position + Duration(milliseconds: _altOff)));
       await a.setVolume(0);
       await _prepareLevel(a, other);
       if (_eqOn) await _applyEq(a).timeout(const Duration(seconds: 1), onTimeout: () {});
@@ -117,8 +136,19 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       _altOwner = owner;
       _altPath = other.filePath;
       _altMix = 0;
+      if (ownerPath != null && AltAlign.known(ownerPath, other.filePath) == null) {
+        // First time for this pair: measure, then line the silent one up.
+        unawaited(AltAlign.measure(ownerPath, other.filePath).then((off) {
+          PlaybackLog.add('instrumental offset ${off ?? 'unclear'}ms');
+          if (off == null || _alt != a) return;
+          _altOff = off;
+          _syncAlt(force: true);
+        }));
+      } else {
+        PlaybackLog.add('instrumental offset ${_altOff}ms (saved)');
+      }
       _altPlaying = owner.playingStream.listen((playing) async {
-        if (_alt != a) return;
+        if (_alt != a || _altHold) return; // a realign holds the song, not you
         if (playing) {
           unawaited(a.play()); // both paused at the same spot: just go on together
         } else {
@@ -132,30 +162,70 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
-  /// Keeps the silent one on the audible one's beat (corrects drift).
+  /// Keeps the silent one on the audible one's beat. Two players on one
+  /// phone don't drift; gaps come from loading, seeks and stalls. A seek
+  /// while playing lands a variable time late, so a gap is closed exactly:
+  /// the silent one is paused, set a little ahead, and started at the
+  /// moment the audible one gets there.
   Future<void> _syncAlt({bool force = false, AudioPlayer? silent, AudioPlayer? audible}) async {
     final a = _alt, o = _altOwner;
-    if (a == null || o == null || !o.playing) return;
+    if (a == null || o == null || !o.playing || _altHold) return;
     final now = DateTime.now();
-    if (!force && now.difference(_altChecked) < const Duration(milliseconds: 1500)) return;
-    _altChecked = now;
+    if (!force && now.isBefore(_altChecked)) return;
+    _altChecked = now.add(const Duration(milliseconds: 1500));
     final hear = audible ?? (_altMix >= 0.5 ? a : o);
     final quiet = silent ?? (_altMix >= 0.5 ? o : a);
-    final diff = (quiet.position - hear.position).inMilliseconds;
-    if (diff.abs() <= 50) {
-      _altCorrected = false;
-      return;
+    // Where the silent one should be: the same musical moment.
+    final expected = quiet == a ? _altOff : -_altOff;
+    final diff = (quiet.position - hear.position).inMilliseconds - expected;
+    if (_altJustAligned) {
+      // What is left after a realign is how late a start lands: learn it.
+      _altJustAligned = false;
+      if (diff.abs() < 200) _altStartMs = (_altStartMs - (diff * 0.7).round().clamp(-50, 50)).clamp(0, 250);
     }
-    // Learn how far behind a seek lands, so the next one is closer.
-    // What is left right after a correction is how far a seek lands off:
-    // learn it, so the next correction lands closer.
-    if (_altCorrected && !force && diff.abs() < 400) _altLeadMs = (_altLeadMs - diff ~/ 2).clamp(-300, 300);
-    _altCorrected = !force;
-    _altChecked = now.add(const Duration(milliseconds: 1500)); // let it settle before measuring again
-    PlaybackLog.add('instrumental drift ${diff}ms → lead ${_altLeadMs}ms');
-    await quiet.seek(hear.position + Duration(milliseconds: _altLeadMs));
-    if (force) await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (diff.abs() <= 60) return; // readings wobble about ±50 ms
+    PlaybackLog.add('instrumental gap ${diff}ms (start ${_altStartMs}ms)');
+    await _realign(quiet, hear, expected);
   }
+
+  /// The silent one is paused (hidden from the app), set [_aheadMs] ahead
+  /// and started when the audible one reaches it.
+  Future<void> _realign(AudioPlayer quiet, AudioPlayer hear, int expected) async {
+    _altHold = true;
+    _altAbort = false;
+    try {
+      await quiet.pause();
+      // Far enough ahead for the seek to finish loading; again further if not.
+      for (final aheadMs in const [600, 1500]) {
+        final target = _atLeast0(hear.position + Duration(milliseconds: expected + aheadMs));
+        await quiet.seek(target);
+        if (quiet.processingState != ProcessingState.ready) {
+          await quiet.processingStateStream
+              .firstWhere((s) => s == ProcessingState.ready)
+              .timeout(const Duration(seconds: 2), onTimeout: () => ProcessingState.ready);
+        }
+        final wait = (target - hear.position).inMilliseconds - expected - _altStartMs;
+        if (wait < 0) continue; // took too long: go further ahead
+        await Future<void>.delayed(Duration(milliseconds: wait));
+        if (_altAbort || (_alt != quiet && _altOwner != quiet)) return;
+        unawaited(quiet.play());
+        _altJustAligned = true;
+        // Positions settle a moment after a start: measure the result later.
+        _altChecked = DateTime.now().add(const Duration(milliseconds: 2500));
+        return;
+      }
+      if (!_altAbort && (_alt == quiet || _altOwner == quiet)) unawaited(quiet.play());
+    } catch (_) {
+    } finally {
+      // Let the pause/play events pass before the app sees the player again.
+      Timer(const Duration(milliseconds: 150), () => _altHold = false);
+    }
+  }
+
+  /// True while the silent one is held for a realign: its pause isn't yours.
+  bool _altHold = false, _altAbort = false, _altJustAligned = false;
+  /// How long a paused player takes to really start (learned).
+  int _altStartMs = 20;
 
   Future<void> _dropAlt() async {
     final a = _alt;
@@ -204,7 +274,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   void _seekAlt(Duration position) {
-    if (_alt != null && _altOwner == _player) _alt!.seek(position + Duration(milliseconds: _altLeadMs));
+    if (_alt != null && _altOwner == _player) _alt!.seek(_atLeast0(position + Duration(milliseconds: _altOff)));
   }
 
   /// Sets [p]'s gain for [song] before it plays: loud songs are turned
@@ -336,8 +406,13 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
           mediaItem.add(item.copyWith(duration: d));
         }
       }))
-      ..add(p.playingStream.listen(_playing.add))
-      ..add(p.playerStateStream.listen(_playerState.add))
+      // A realign's short pause of the silent song isn't a pause.
+      ..add(p.playingStream.listen((v) {
+        if (!(_altHold && p == _altOwner)) _playing.add(v);
+      }))
+      ..add(p.playerStateStream.listen((v) {
+        if (!(_altHold && p == _altOwner)) _playerState.add(v);
+      }))
       ..add(p.processingStateStream.listen((state) {
         PlaybackLog.add('state ${state.name}');
         _processing.add(state);
@@ -495,7 +570,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     try {
       await _setLevel(_standby, 0);
       await _standby.setLoopMode(LoopMode.off);
-      await _standby.setFilePath(_queue[next].filePath);
+      await _standby.setAudioSource(_source(_queue[next].filePath));
       if (startAt != null && startAt > Duration.zero) await _standby.seek(startAt);
       await _prepareLevel(_standby, _queue[next]);
       await _setLevel(_standby, 0);
@@ -764,7 +839,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     return PlaybackState(
       controls: [
         MediaControl.skipToPrevious,
-        if (_player.playing) MediaControl.pause else MediaControl.play,
+        if (_player.playing || (_altHold && _player == _altOwner)) MediaControl.pause else MediaControl.play,
         MediaControl.stop,
         MediaControl.skipToNext,
       ],
@@ -775,7 +850,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       },
       androidCompactActionIndices: const [0, 1, 3],
       processingState: _mapProcessingState(_player.processingState),
-      playing: _player.playing,
+      playing: _player.playing || (_altHold && _player == _altOwner),
       updatePosition: _player.position,
       bufferedPosition: _player.bufferedPosition,
       speed: _player.speed,
@@ -1024,6 +1099,10 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> pause() {
     _cancelCrossfade();
+    if (_altHold) {
+      _altAbort = true; // a realign was going to start the song again
+      _alt?.pause();
+    }
     return _player.pause();
   }
 
@@ -1161,7 +1240,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     _refreshState();
 
     try {
-      await _player.setFilePath(song.filePath, initialPosition: startAt);
+      await _player.setAudioSource(_source(song.filePath), initialPosition: startAt);
       if (token != _loadToken) return; // a newer skip already took over
       await _prepareLevel(_player, song);
       await _setLevel(_player, 1);

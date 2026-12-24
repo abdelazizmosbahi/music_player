@@ -14,7 +14,7 @@ class PlaybackLog {
     final t = DateTime.now().toIso8601String().substring(11, 23);
     _lines.add('$t $msg');
     if (_lines.length > 200) _lines.removeAt(0);
-    if (msg.startsWith('JUMP')) debugPrint('[Playback] $msg');
+    if (msg.startsWith('JUMP') || msg.startsWith('instrumental')) debugPrint('[Playback] $msg');
   }
 
   /// Seeks made by the user (or a song change) aren't glitches.
