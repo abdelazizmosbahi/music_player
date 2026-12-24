@@ -764,6 +764,23 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   showLinerNotesSheet(this.context, ref, song);
                 },
               ),
+              if (AppFeatures.isOn(Feature.instrumentals))
+              Builder(builder: (_) {
+                final all = ref.read(allSongsProvider).valueOrNull ?? const <Song>[];
+                final isIns = Instrumentals.isInstrumental(song);
+                final other = isIns ? Instrumentals.vocalOf(song, all) : Instrumentals.instrumentalOf(song, all);
+                return ListTile(
+                  leading: const Icon(Icons.piano_rounded),
+                  title: Text(isIns ? 'Song of this instrumental' : 'Instrumental'),
+                  subtitle: Text(other == null
+                      ? (isIns ? 'Link the song it belongs to' : 'Link its instrumental, then switch while playing')
+                      : 'Linked: ${other.title} · tap to change'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    pickInstrumentalLink(this.context, song, all);
+                  },
+                );
+              }),
               if (AppFeatures.isOn(Feature.versions))
               ListTile(
                 leading: const Icon(Icons.history_rounded),

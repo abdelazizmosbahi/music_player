@@ -64,22 +64,27 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     final song = currentSong;
     if (song == null) return;
     if (on && (_alt == null || _altPath != other.filePath || _altOwner != _player)) {
+      // Not preloaded (rare): load, then line it up once before it is heard.
       if (!await _loadAlt(other)) return;
+      await _syncAlt(force: true, silent: _alt, audible: _altOwner);
     }
-    final a = _alt;
-    if (a == null) return;
-    final owner = _altOwner!;
-    // Line the one coming in up first, while it is still silent.
-    await _syncAlt(force: true, silent: on ? a : owner, audible: on ? owner : a);
+    final owner = _altOwner;
+    if (_alt == null || owner == null) return;
     altSongId.add(on ? song.id : null);
+    // Already in step: only the volumes move, at once (a 3-step 30 ms
+    // ramp, so it doesn't click). Calls aren't awaited one by one: each
+    // round trip to the player would add delay.
     final from = _altMix, to = on ? 1.0 : 0.0;
-    const steps = 8;
-    for (var i = 1; i <= steps; i++) {
-      _altMix = from + (to - from) * i / steps;
-      await _setLevel(owner, _ownerFade);
-      await Future<void>.delayed(const Duration(milliseconds: 25));
+    final token = ++_altSwitch;
+    for (var i = 1; i <= 3; i++) {
+      if (token != _altSwitch) return; // tapped again
+      _altMix = from + (to - from) * i / 3;
+      unawaited(_setLevel(owner, _ownerFade));
+      if (i < 3) await Future<void>.delayed(const Duration(milliseconds: 15));
     }
   }
+
+  int _altSwitch = 0;
 
   bool _altLoading = false;
 

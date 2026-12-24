@@ -163,6 +163,21 @@ class Instrumentals {
   static Future<void> notInstrumental(Song s, bool not) => store.put(s.filePath, not ? 'notins' : null);
 }
 
+/// Pick the instrumental of [song] (or, for an instrumental, its song) and link them.
+Future<void> pickInstrumentalLink(BuildContext context, Song song, List<Song> all) async {
+  final isIns = Instrumentals.isInstrumental(song);
+  final chosen = await Navigator.push<Song>(
+    context,
+    MaterialPageRoute(builder: (_) => _PickSong(song: song, all: all, wantIns: !isIns)),
+  );
+  if (chosen == null) return;
+  isIns ? await Instrumentals.link(chosen, song) : await Instrumentals.link(song, chosen);
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(isIns ? 'Linked to "${chosen.title}"' : 'Instrumental linked: switch in the player')));
+  }
+}
+
 /// Player: "Vocals | Instrumental" while the song has a linked version.
 class InstrumentalSwitch extends ConsumerWidget {
   final Song song;
@@ -248,14 +263,7 @@ class InstrumentalInfo extends ConsumerWidget {
         final isIns = Instrumentals.isInstrumental(song);
         final other = isIns ? Instrumentals.vocalOf(song, all) : Instrumentals.instrumentalOf(song, all);
         final label = isIns ? 'Song' : 'Instrumental';
-        Future<void> pick() async {
-          final chosen = await Navigator.push<Song>(
-            context,
-            MaterialPageRoute(builder: (_) => _PickSong(song: song, all: all, wantIns: !isIns)),
-          );
-          if (chosen == null) return;
-          isIns ? await Instrumentals.link(chosen, song) : await Instrumentals.link(song, chosen);
-        }
+        Future<void> pick() => pickInstrumentalLink(context, song, all);
 
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 5),
