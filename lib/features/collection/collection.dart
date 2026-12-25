@@ -1,3 +1,5 @@
+import '../../shared_widgets/mini_player.dart';
+import 'tracker.dart';
 import '../../services/app_features.dart';
 import 'era_organizer.dart';
 import 'package:flutter/foundation.dart';
@@ -486,7 +488,16 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
   Widget build(BuildContext context) {
     final all = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
     return Scaffold(
+      bottomNavigationBar: const SafeArea(top: false, child: MiniPlayer()),
       appBar: AppBar(title: const Text('Collection'), actions: [
+        IconButton(
+          tooltip: 'Search the collection',
+          icon: const Icon(Icons.search_rounded),
+          onPressed: () async {
+            await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CollectionSearchScreen()));
+            _load();
+          },
+        ),
         if (AppFeatures.isOn(Feature.eraOrganizer))
           IconButton(
             tooltip: 'Organize by era',
@@ -545,9 +556,13 @@ bool _owned(CollectionEntry e, EntryFiles? f) => (f?.owned ?? false) || Collecti
 
 enum _Filter { all, missing, check, have }
 
+enum _Leak { all, leaked, unleaked }
+
 class EraCollectionScreen extends ConsumerStatefulWidget {
   final CollectionEra era;
-  const EraCollectionScreen({super.key, required this.era});
+  /// An entry to open the details of once the list is there (from search).
+  final String? openEntry;
+  const EraCollectionScreen({super.key, required this.era, this.openEntry});
   @override
   ConsumerState<EraCollectionScreen> createState() => _EraCollectionScreenState();
 }
@@ -556,6 +571,9 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
   List<CollectionEntry>? _list;
   bool _loading = true, _offline = false;
   _Filter _filter = _Filter.all;
+  _Leak _leak = _Leak.all;
+  bool _searching = false;
+  final _q = TextEditingController();
 
   @override
   void initState() {
@@ -563,12 +581,47 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
     _start();
   }
 
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
   Future<void> _start() async {
     await Collection.marks.load();
+    await Tracker.load();
     final c = await Collection.cached(widget.era);
     if (!mounted) return;
     setState(() => _list = c);
+    _openAsked();
     await _refresh();
+    _openAsked();
+  }
+
+  bool _opened = false;
+
+  /// From search: straight to that song's details.
+  void _openAsked() {
+    final id = widget.openEntry;
+    if (_opened || id == null || _list == null) return;
+    final e = _list!.where((e) => e.id == id).firstOrNull;
+    if (e == null) return;
+    _opened = true;
+    final all = ref.read(allSongsProvider).valueOrNull ?? const <Song>[];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _details(e, Collection.match([e], all)[e.id] ?? EntryFiles.none);
+    });
+  }
+
+  /// The tracker's versions of [e], with their lengths.
+  List<TrackerSong> _versions(CollectionEntry e) => Tracker.forEntry(e, widget.era);
+
+  /// "3:55" (or "3:55 / 3:52" for several versions).
+  String? _lengths(CollectionEntry e) {
+    // The tracker lists unreleased takes: an album song's length isn't there.
+    if (!e.unreleased) return null;
+    final ls = {for (final t in _versions(e)) if (t.length != null) t.length!}.take(3).toList();
+    return ls.isEmpty ? null : ls.join(' / ');
   }
 
   Future<void> _refresh() async {
@@ -591,6 +644,8 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
       builder: (_) => LocateSongScreen(
         entry: e,
         songs: all,
+        // Every take, not only this one: lengths tell them apart.
+        versions: Tracker.forEntry(CollectionEntry(e.title, e.group, status: e.status), widget.era),
         // What was found is ticked already: untick what isn't this song.
         initial: {for (final s in f.sure) s.filePath},
         suggested: [...f.sure, ...f.probable, ...f.demos],
@@ -631,6 +686,8 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
                 const SizedBox(height: 12),
                 Text(e.notes!, style: const TextStyle(color: Colors.white70, height: 1.35)),
               ],
+              TrackerVersions(
+                  versions: _versions(e), title: e.unreleased ? 'Tracker' : 'Other versions in the tracker', skipNotes: e.notes),
               const SizedBox(height: 14),
               Text(
                   mark == 'none'
@@ -739,10 +796,19 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
       if (_filter == _Filter.missing && (owned || maybe)) continue;
       if (_filter == _Filter.check && !maybe) continue;
       if (_filter == _Filter.have && !owned) continue;
+      if (_leak == _Leak.leaked && e.status != 'leaked') continue;
+      if (_leak == _Leak.unleaked && e.status == 'leaked') continue;
+      if (_q.text.trim().isNotEmpty) {
+        final hay = '${e.title} ${e.version ?? ''} ${e.feat ?? ''} ${e.demo ?? ''}'.toLowerCase();
+        if (!_q.text.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).every(hay.contains)) continue;
+      }
       (groups[e.group] ??= []).add(e);
     }
+    final hasUnreleased = list.any((e) => e.unreleased);
     final era = eraByKey(widget.era.look);
     return Scaffold(
+      // What's playing, with its controls: tap it for the player.
+      bottomNavigationBar: const SafeArea(top: false, child: MiniPlayer()),
       body: EraCoverBackground(
         era: widget.era,
         songs: all,
@@ -752,6 +818,14 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
             expandedHeight: 200,
             backgroundColor: (era?.colors.last ?? Colors.black).withValues(alpha: 0.9),
             actions: [
+              IconButton(
+                tooltip: 'Search this era',
+                icon: Icon(_searching ? Icons.search_off_rounded : Icons.search_rounded),
+                onPressed: () => setState(() {
+                  _searching = !_searching;
+                  if (!_searching) _q.clear();
+                }),
+              ),
               IconButton(tooltip: 'Refresh from Bieberpedia', icon: const Icon(Icons.refresh_rounded), onPressed: _refresh),
             ],
             flexibleSpace: FlexibleSpaceBar(
@@ -767,6 +841,20 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
           SliverToBoxAdapter(
             child: Column(children: [
               if (_loading) const LinearProgressIndicator(minHeight: 2, color: AppColors.accent),
+              if (_searching)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  child: TextField(
+                    controller: _q,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      hintText: 'Search ${widget.era.name}',
+                      isDense: true,
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                 child: Align(
@@ -797,6 +885,28 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
                     ),
                 ]),
               ),
+              if (hasUnreleased)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                  child: Row(children: [
+                    for (final l in _Leak.values)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: ChoiceChip(
+                          label: Text(switch (l) {
+                            _Leak.all => 'Leaked or not',
+                            _Leak.leaked => 'Leaked',
+                            _Leak.unleaked => 'Not leaked',
+                          }),
+                          selected: _leak == l,
+                          onSelected: (_) => setState(() => _leak = l),
+                          visualDensity: VisualDensity.compact,
+                          showCheckmark: false,
+                          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                        ),
+                      ),
+                  ]),
+                ),
               if (_offline && !_loading)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -841,6 +951,7 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
                         if (e.demo != null) e.demo!,
                         if (e.feat != null) 'with ${e.feat}',
                         if (e.status != null) _status(e.status!),
+                        if (_lengths(e) != null) _lengths(e)!,
                         if (Collection.marks[e.id] == 'none') 'Marked: you don\'t have it'
                         else if (f.located) 'Located · ${f.sure.length} file${f.sure.length == 1 ? '' : 's'}'
                         else if (f.sure.isNotEmpty) '${f.sure.length} file${f.sure.length == 1 ? '' : 's'}'
@@ -876,11 +987,13 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
 class LocateSongScreen extends StatefulWidget {
   final CollectionEntry entry;
   final List<Song> songs, suggested;
+  /// The tracker's versions: their description and length tell takes apart.
+  final List<TrackerSong> versions;
   final Set<String> initial;
   /// Plays the file and opens the player, to check it is the right one.
   final void Function(BuildContext context, Song song)? onPlay;
   const LocateSongScreen(
-      {super.key, required this.entry, required this.songs, required this.initial, required this.suggested, this.onPlay});
+      {super.key, required this.entry, required this.songs, required this.initial, required this.suggested, this.onPlay, this.versions = const []});
   @override
   State<LocateSongScreen> createState() => _LocateSongScreenState();
 }
@@ -893,6 +1006,18 @@ class _LocateSongScreenState extends State<LocateSongScreen> {
   void dispose() {
     _q.dispose();
     super.dispose();
+  }
+
+  /// " · same length as V2" when exactly one take is that long (±1 s;
+  /// tracker lengths are rounded and sometimes a few seconds off).
+  String _lengthMatch(Song s) {
+    final same = [
+      for (final t in widget.versions)
+        if (t.duration != null && (t.duration!.inSeconds - s.duration.inSeconds).abs() <= 1) t,
+    ];
+    if (same.length != 1) return '';
+    final t = same.single;
+    return ' · same length as ${t.version ?? t.cleanTitle} (${t.length})';
   }
 
   @override
@@ -925,6 +1050,7 @@ class _LocateSongScreenState extends State<LocateSongScreen> {
             onChanged: (_) => setState(() {}),
           ),
         ),
+        _LocateAbout(entry: widget.entry, versions: widget.versions),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 16),
           child: Text('Tick every file that is this song (several if you keep more than one take); untick what isn\'t. ▶ plays it and opens the player so you can check.',
@@ -941,6 +1067,7 @@ class _LocateSongScreenState extends State<LocateSongScreen> {
                 subtitle: Text(
                     '${s.filePath.replaceFirst(RegExp(r'^/storage/emulated/0/'), '')}\n'
                     '${s.duration.inMinutes}:${(s.duration.inSeconds % 60).toString().padLeft(2, '0')}'
+                    '${_lengthMatch(s)}'
                     '${Collection.isDemo(s) ? ' · demo' : ''}'
                     '${sugg.contains(s.filePath) ? ' · suggested' : ''}',
                     style: const TextStyle(fontSize: 11)),
@@ -1039,4 +1166,153 @@ class EraCoverBackground extends StatelessWidget {
       child,
     ]);
   }
+}
+
+/// The tracker's versions of a song: length, dates, quality, original
+/// file name and notes, so you can tell which file is which.
+class TrackerVersions extends StatelessWidget {
+  final List<TrackerSong> versions;
+  final int max;
+  final String title;
+  /// Notes already shown above (Bieberpedia often has the same text).
+  final String? skipNotes;
+  const TrackerVersions({super.key, required this.versions, this.max = 8, this.title = 'Tracker', this.skipNotes});
+
+  @override
+  Widget build(BuildContext context) {
+    if (versions.isEmpty) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 14),
+      Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+      for (final t in versions.take(max))
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${t.star ? '★ ' : ''}${t.title}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text([t.era, if (t.summary.isNotEmpty) t.summary].join(' · '), style: const TextStyle(color: Colors.white60, fontSize: 12)),
+            if (t.og != null) Text('Original file: ${t.og}', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+            if (t.notes != null && t.notes!.trim() != skipNotes?.trim())
+              Text(t.notes!.replaceAll(RegExp(r'OG Filenames?:[^\n]*\n?'), '').trim(),
+                  style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.3)),
+          ]),
+        ),
+    ]);
+  }
+}
+
+/// Top of Locate: what the song is, and each version's length.
+class _LocateAbout extends StatelessWidget {
+  final CollectionEntry entry;
+  final List<TrackerSong> versions;
+  const _LocateAbout({required this.entry, required this.versions});
+
+  @override
+  Widget build(BuildContext context) {
+    final notes = entry.notes;
+    if ((notes == null || notes.isEmpty) && versions.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        dense: true,
+        initiallyExpanded: versions.length > 1,
+        title: Text(
+            versions.isEmpty
+                ? 'About this song'
+                : 'About this song · ${versions.length} version${versions.length == 1 ? '' : 's'} in the tracker',
+            style: const TextStyle(fontWeight: FontWeight.w600)),
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.3),
+            child: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (notes != null && notes.isNotEmpty) Text(notes, style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.3)),
+                TrackerVersions(versions: versions, max: 12),
+              ]),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Search every era's list (as saved) and open a song's details.
+class CollectionSearchScreen extends StatefulWidget {
+  const CollectionSearchScreen({super.key});
+  @override
+  State<CollectionSearchScreen> createState() => _CollectionSearchScreenState();
+}
+
+class _CollectionSearchScreenState extends State<CollectionSearchScreen> {
+  final _q = TextEditingController();
+  final _lists = <CollectionEra, List<CollectionEntry>>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    await Tracker.load();
+    for (final era in collectionEras) {
+      final l = await Collection.cached(era);
+      if (l != null && mounted) setState(() => _lists[era] = l);
+    }
+  }
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final words = _q.text.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final hits = <(CollectionEra, CollectionEntry)>[
+      if (words.isNotEmpty)
+        for (final l in _lists.entries)
+          for (final e in l.value)
+            if (words.every('${e.title} ${e.version ?? ''} ${e.feat ?? ''}'.toLowerCase().contains)) (l.key, e),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: TextField(
+          controller: _q,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Search the collection', border: InputBorder.none),
+          onChanged: (_) => setState(() {}),
+        ),
+      ),
+      bottomNavigationBar: const SafeArea(top: false, child: MiniPlayer()),
+      body: words.isEmpty
+          ? const Center(child: Text('Type a title', style: TextStyle(color: Colors.white54)))
+          : hits.isEmpty
+              ? const Center(child: Text('Nothing in the eras you have opened', style: TextStyle(color: Colors.white54)))
+              : ListView(children: [
+                  for (final (era, e) in hits.take(150))
+                    ListTile(
+                      leading: EraCover(era: era, songs: const [], size: 40),
+                      title: Row(children: [
+                        Flexible(child: Text('${e.title}${e.version == null ? '' : '  ${e.version}'}')),
+                        if (e.demo != null) ...[const SizedBox(width: 8), const _DemoBadge()],
+                      ]),
+                      subtitle: Text([
+                        era.name,
+                        e.group,
+                        if (e.status != null) EraCollectionStatus.label(e.status!),
+                        if (e.unreleased) ...{for (final t in Tracker.forEntry(e, era)) if (t.length != null) t.length!}.take(2),
+                      ].join(' · ')),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                          builder: (_) => EraCollectionScreen(era: era, openEntry: e.id))),
+                    ),
+                ]),
+    );
+  }
+}
+
+class EraCollectionStatus {
+  static String label(String s) => s == 'leaked' ? 'Leaked' : 'Not leaked';
 }
