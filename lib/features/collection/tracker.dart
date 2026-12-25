@@ -42,8 +42,43 @@ class TrackerSong {
       .replaceAll(RegExp(r'\s*\((by|ft\.?|feat\.?|with)\b[^)]*\)', caseSensitive: false), '')
       .trim();
 
-  /// The name a file of this song gets: "Hit The Ground [V1]".
-  String get fileName => '$cleanTitle${version == null ? '' : ' [$version]'}';
+  /// The title tag a file of this song gets: "Hit The Ground [V1]" (no
+  /// credits: the artist tag has them).
+  String get tagTitle => '$cleanTitle${version == null ? '' : ' [$version]'}';
+
+  /// The file name: the tracker's title as written ("Camera [V1] (FT. ED
+  /// SHEERAN)"), plus what the old name said about this take that the
+  /// title doesn't ("writing only", "Acoustic", "Open Verse").
+  String fileNameFor(String oldBase) {
+    final rest = leftover(oldBase);
+    return '$title${rest.isEmpty ? '' : ' ($rest)'}';
+  }
+
+  /// Words of [oldBase] that are not the artist, title, version or credits.
+  String leftover(String oldBase) {
+    String a(String w) => w.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final words = oldBase.replaceAll(RegExp(r'[\[\]\(\)_]'), ' ').split(RegExp(r'\s+')).where((w) => a(w).isNotEmpty).toList();
+    void take(Iterable<String> ws) {
+      for (final w in ws) {
+        final i = words.indexWhere((x) => a(x) == a(w));
+        if (i >= 0) words.removeAt(i);
+      }
+    }
+    // Title first, then the people credited: "ft. Pooh Bear Just Like You".
+    take(cleanTitle.split(RegExp(r'\s+')));
+    final credits = RegExp(r'\((?:by|ft\.?|feat\.?|with)\s+([^)]*)\)', caseSensitive: false).allMatches(title).map((m) => m[1]!).join(' ');
+    take(credits.replaceAll('&', ' ').split(RegExp(r'\s+')));
+    // Credits written another way: "JBalvin" (J BALVIN), "Sign" ($IGN).
+    final c = a(credits);
+    words.removeWhere((w) => a(w).length >= 3 && c.isNotEmpty && (c.contains(a(w)) || (a(w).length <= 5 && a(w).endsWith(c.substring(c.length - 3)))));
+    words.removeWhere((w) {
+      final x = a(w);
+      return {'justin', 'bieber', 'jb', 'feat', 'ft', 'with', 'by', 'x', 'and', 'copy', 'mp3', 'wav', 'pooh', 'poo', 'bear', 'version'}.contains(x) ||
+          RegExp(r'^v\d+$').hasMatch(x) ||
+          RegExp(r'^\d{1,2}$').hasMatch(x); // "(01)", "(1)": copy numbers
+    });
+    return words.join(' ').replaceAll(RegExp(r'^[\s\-–&]+|[\s\-–&]+$'), '').trim();
+  }
 
   bool get isLeaked => leaked != null && !RegExp(r'^(n/?a|no|-)$', caseSensitive: false).hasMatch(leaked!.trim());
 
@@ -124,13 +159,15 @@ class Tracker {
     final fk = TitleKey.of(file);
     final v = k.version ?? fk.version;
     final byVersion = v == null ? hits : hits.where((t) => TitleKey.of('x', version: t.version).version == v).toList();
+    // The file names a version the tracker doesn't have: only a guess.
+    final versionMissing = v != null && byVersion.isEmpty;
     // Closest length decides between versions.
     int gap(TrackerSong t) => t.duration == null ? 1 << 30 : (t.duration!.inSeconds - s.duration.inSeconds).abs();
     final pool = byVersion.isEmpty ? hits : byVersion;
     pool.sort((a, b) => gap(a) - gap(b));
     final best = pool.first;
     final lengthOk = gap(best) <= 3;
-    final sure = lengthOk && (v != null || hits.length == 1);
+    final sure = lengthOk && !versionMissing && (v != null || hits.length == 1);
     return (song: best, sure: sure);
   }
 }

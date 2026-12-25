@@ -34,7 +34,7 @@ enum Feature {
       Icons.fact_check_rounded, 'Library'),
   stems('Stems', 'Songs with a stems folder (STEMS/<song>): a ring of parts to mute or hear alone',
       Icons.donut_large_rounded, 'Player'),
-  eraOrganizer('Organize by era', 'Moves leaks to the era folder Bieberpedia gives them, instrumentals next to their song; lock files to keep them put',
+  eraOrganizer('Organize by era', 'Leaks to their Bieberpedia era folder, instrumentals and demos next to their song, tracker names, album folder names; lock files to keep them put',
       Icons.drive_file_move_rounded, 'Library'),
   concerts('Build your own concert', 'Setlists with your versions, intro, interludes and encore, played as one show',
       Icons.stadium_rounded, 'Home'),

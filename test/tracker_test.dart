@@ -20,7 +20,19 @@ void main() {
     expect(v.map((t) => t.length), containsAll(['3:55', '3:52']));
     final v1 = Tracker.forEntry(const CollectionEntry('Hit The Ground', 'Unreleased', version: 'V1'), purpose);
     expect(v1.single.length, '3:55');
-    expect(v1.single.fileName, 'Hit The Ground [V1]');
+    expect(v1.single.tagTitle, 'Hit The Ground [V1]');
+    expect(v1.single.fileNameFor('Justin Bieber Hit The Ground [V1]'), 'Hit The Ground [V1]');
+  });
+
+  test('a new name keeps what the old one said about the take', () {
+    TrackerSong t(String title) => TrackerSong('Justice', title);
+    expect(t('Best Part').fileNameFor('Justin Bieber BEST PART (01) JB cut only'), 'Best Part (cut only)');
+    expect(t('Just Like You (FT. POO BEAR)').fileNameFor('Justin Bieber ft. Pooh Bear Just Like You'), 'Just Like You (FT. POO BEAR)');
+    expect(t('Children [V1]').fileNameFor('Justin Bieber CHILDREN (Acousitc)'), 'Children [V1] (Acousitc)');
+    expect(t('Perfect Timing (FT. KHALIL)').fileNameFor('Justin Bieber PERFECT TIMING (01)feat KHALIL'), 'Perfect Timing (FT. KHALIL)');
+    expect(t('La Bomba [V4] (FT. J BALVIN)').fileNameFor('Justin Bieber la bomba ft JBalvin'), 'La Bomba [V4] (FT. J BALVIN)');
+    expect(t('Wife Me Up (FT. TY DOLLA \$IGN)').fileNameFor('Justin Bieber Wife Me Up feat Ty Dolla Sign'), 'Wife Me Up (FT. TY DOLLA \$IGN)');
+    expect(t('Give It All To You').fileNameFor('Justin Bieber GIVE IT ALL TO YOU (01) JB writingonly'), 'Give It All To You (writingonly)');
   });
 
   test('a file is found by its original name, or title and length', () {
