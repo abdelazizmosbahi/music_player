@@ -113,6 +113,9 @@ class EraOrganizer {
       if (parts.length < 3) continue;
       final here = eraOfFolder(parts[parts.length - 2]);
       if (here == null) continue; // only files already sorted by era
+      // Demos follow their song's era (the demo rule below), not their own
+      // recording date: Been You's 2014 Poo Bear demo stays with Purpose.
+      if (Collection.isDemo(s)) continue;
       final bp = erasOf[s.filePath];
       final bpEra = bp != null && bp.length == 1 ? bp.single : null;
       // The tracker's era, when it knows the file: for sure, or by the
@@ -160,8 +163,8 @@ class EraOrganizer {
           kind: OrganizeKind.instrumental));
       moving.add(ins.filePath);
     }
-    _demos(all, lists, moves, moving, after);
-    await _renames(all, moves, entriesOf);
+    _demos(all, lists, moves, moving, after, erasOf);
+    await _renames(all, moves, entriesOf, lists);
     return moves;
   }
 
@@ -225,7 +228,7 @@ class EraOrganizer {
   /// Demos go to their song's place: a leak's era folder, or the album
   /// folder of an official song (where your copy of the song is).
   static void _demos(List<Song> all, Map<CollectionEra, List<CollectionEntry>> lists, List<OrganizeMove> moves,
-      Set<String> moving, Map<String, OrganizeMove> after) {
+      Set<String> moving, Map<String, OrganizeMove> after, Map<String, Set<CollectionEra>> erasOf) {
     final root = _leakRoot(all);
     final seen = <String>{};
     for (final l in lists.entries) {
@@ -233,23 +236,22 @@ class EraOrganizer {
       for (final e in l.value) {
         final f = m[e.id];
         if (f == null || f.demos.isEmpty) continue;
-        String? folder;
-        if (e.unreleased) {
-          if (root != null) folder = folderFor(root, l.key);
-        } else {
-          // The album folder: where your copy of the official song is.
-          final song = f.sure.where((s) => s.filePath.contains('/STUDIO ALBUM/') || s.filePath.contains('/Official/')).firstOrNull;
-          if (song != null) folder = after[song.filePath]?.toFolder ?? _dir(song.filePath);
-        }
-        if (folder == null) continue;
+        // Demos stay with the leaks: the era folder of the song (official
+        // songs too), never the album folder.
+        if (root == null) continue;
+        final folder = folderFor(root, l.key);
         for (final d in f.demos) {
           if (isLocked(d) || moving.contains(d.filePath) || !seen.add(d.filePath)) continue;
+          // Already counted as a song of the era it is in ("All In It (Demo)"
+          // is Bizzle's unreleased All In It): it stays.
+          final hereEra = eraOfFolder(_dir(d.filePath).split('/').last);
+          if (hereEra != null && (erasOf[d.filePath]?.contains(hereEra) ?? false)) continue;
           // Only demos sorted with the leaks (not your edits or other folders).
-          if (root == null || !d.filePath.startsWith('$root/')) continue;
+          if (!d.filePath.startsWith('$root/')) continue;
           if (_dir(d.filePath) == folder) continue;
-          final album = e.unreleased ? folder.split('/').last : null;
+          final album = folder.split('/').last;
           moves.add(OrganizeMove(d, folder, album == d.album ? null : album,
-              '${e.demo ?? 'Demo'} of ${e.title} (${e.unreleased ? '${l.key.name} era' : e.group})',
+              '${e.demo ?? 'Demo'} of ${e.title} (${l.key.name} era)',
               kind: OrganizeKind.demo));
           moving.add(d.filePath);
         }
@@ -262,7 +264,40 @@ class EraOrganizer {
 
   /// Leaks named as the tracker does ("Hit The Ground [V1]"): sure ones are
   /// ticked, the others suggested.
-  static Future<void> _renames(List<Song> all, List<OrganizeMove> moves, Map<String, Set<CollectionEntry>> entriesOf) async {
+  /// The Bieberpedia entry a tracker song is, by what both agree on: the
+  /// original file name quoted in Bieberpedia's notes, the guest, or the
+  /// song having one entry only. Never by version number (they count
+  /// differently: the tracker's Double Negative V4 is Bieberpedia's V3).
+  static CollectionEntry? bieberpediaEntryFor(TrackerSong t, Map<CollectionEra, List<CollectionEntry>> lists) {
+    final tk = TitleKey.of(t.cleanTitle);
+    final base = tk.base;
+    // A remix, acoustic or live take is never the plain song's entry.
+    final same = [
+      for (final l in lists.values)
+        for (final e in l)
+          if (e.demo == null && TitleKey.of(e.title).base == base && TitleKey.of(e.title).take == tk.take) e,
+    ];
+    if (same.isEmpty) return null;
+    String k(String x) => x.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    if (t.og != null) {
+      final og = Tracker.ogKey(t.og!);
+      final byOg = [for (final e in same) if (og.length > 5 && e.notes != null && k(e.notes!).contains(og)) e];
+      if (byOg.length == 1) return byOg.single;
+    }
+    final credits = RegExp(r'\((?:by|ft\.?|feat\.?|with)\s+([^)]*)\)', caseSensitive: false).allMatches(t.title).map((m) => k(m[1]!)).join();
+    if (credits.isNotEmpty) {
+      final byGuest = [for (final e in same) if (e.feat != null && credits.contains(k(e.feat!.split(',').first))) e];
+      if (byGuest.length == 1) return byGuest.single;
+    }
+    // One entry on Bieberpedia and one version in the tracker: the same.
+    // (One entry but several tracker versions: which one it is, nobody says.)
+    final ids = {for (final e in same) '${e.title}|${e.version}'};
+    final takes = Tracker.all.where((x) => TitleKey.of(x.cleanTitle).base == base).length;
+    return ids.length == 1 && takes == 1 ? same.first : null;
+  }
+
+  static Future<void> _renames(List<Song> all, List<OrganizeMove> moves, Map<String, Set<CollectionEntry>> entriesOf,
+      Map<CollectionEra, List<CollectionEntry>> lists) async {
     await Tracker.load();
     final planned = {for (final m in moves) m.song.filePath: m};
     final taken = <String>{};
@@ -279,7 +314,8 @@ class EraOrganizer {
       final keep = _jb.hasMatch(base) ? 'Justin Bieber - ' : '';
       // The title as Bieberpedia names it (one sure entry), else the tracker's.
       final es = entriesOf[s.filePath];
-      final e = es != null && es.length == 1 ? es.single : null;
+      // What both sources agree on first; else the one entry the file matches.
+      final e = bieberpediaEntryFor(t, lists) ?? (es != null && es.length == 1 ? es.single : null);
       // Shown while playing: Bieberpedia's title, the take in the version
       // field ("V2"); a version like "Demo" you set yourself is kept.
       final title = e?.title ?? t.cleanTitle;
@@ -289,20 +325,28 @@ class EraOrganizer {
       final v = (e != null ? e.version : t.version)?.replaceAll(RegExp(r'[\[\]]'), '').trim();
       final version = v == null || v.isEmpty ? s.version : v;
       // On disk: the original file name the tracker gives, else its title.
-      final want = t.og != null ? t.og! : '$keep${t.fileNameFor(base)}';
-      final nameOk = _alnum(base) == _alnum(want) || (t.og == null && _alnum(base.replaceFirst(_jb, '')) == _alnum(t.fileNameFor(base)));
+      final og = t.og?.replaceAll(RegExp(r'\.(mp3|wav|m4a|flac|aac|ogg)$', caseSensitive: false), '');
+      final want = og ?? '$keep${t.fileNameFor(base)}';
+      // Named as the original already (words you added after it stay).
+      final nameOk = _alnum(base) == _alnum(want) ||
+          (og != null && Tracker.ogKey(base).startsWith(Tracker.ogKey(og))) ||
+          (og == null && _alnum(base.replaceFirst(_jb, '')) == _alnum(t.fileNameFor(base)));
       if (nameOk && title == s.title && version == s.version) continue;
       final name = nameOk ? base : want.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
       final folder = planned[s.filePath]?.toFolder ?? _dir(s.filePath);
       final key = '$folder/${name.toLowerCase()}';
       if (!taken.add(key) || (!nameOk && File('$folder/$name${fileExtension(s.filePath)}').existsSync())) continue;
       final sameEra = (Tracker.eras[era.key] ?? const []).contains(t.era);
+      // Proven by the original name, the guests or a song with one version;
+      // a number in the name (perhaps written by an earlier rename) or a
+      // length alone is only a suggestion.
+      final proven = r.sure && {'og', 'credits', 'single'}.contains(r.by);
       moves.add(OrganizeMove(s, _dir(s.filePath), null,
-          '${nameOk ? 'Title' : 'Tracker'}: ${t.title}${t.length == null ? '' : ' · ${t.length}'} (${t.era})${r.sure && sameEra ? '' : ' · check it'}'
+          '${nameOk ? 'Title' : 'Tracker'}: ${t.title}${t.length == null ? '' : ' · ${t.length}'} (${t.era})${proven && sameEra ? '' : ' · check it'}'
           '${t.og != null && !nameOk ? '\nOriginal file name (tracker)' : ''}'
           '${title == s.title ? '' : '\nTitle → $title${e == null ? '' : ' (Bieberpedia)'}'}'
           '${version == s.version ? '' : '\nVersion → $version'}',
-          kind: OrganizeKind.rename, newName: name, newTitle: title, newVersion: version, suggestion: !(r.sure && sameEra)));
+          kind: OrganizeKind.rename, newName: name, newTitle: title, newVersion: version, suggestion: !(proven && sameEra)));
     }
   }
 

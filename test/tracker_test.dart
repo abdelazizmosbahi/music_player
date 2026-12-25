@@ -54,6 +54,9 @@ void main() {
     expect(t('Perfect Timing (FT. KHALIL)').fileNameFor('Justin Bieber PERFECT TIMING (01)feat KHALIL'), 'Perfect Timing (FT. KHALIL)');
     expect(t('La Bomba [V4] (FT. J BALVIN)').fileNameFor('Justin Bieber la bomba ft JBalvin'), 'La Bomba [V4] (FT. J BALVIN)');
     expect(t('Wife Me Up (FT. TY DOLLA \$IGN)').fileNameFor('Justin Bieber Wife Me Up feat Ty Dolla Sign'), 'Wife Me Up (FT. TY DOLLA \$IGN)');
+    // Words already in the title don't come back after it.
+    expect(t('Broken (FT. BLAKE KELLY) [OG]').fileNameFor('Broken (FT. BLAKE KELLY) [OG] (OG OG OG)'), 'Broken (FT. BLAKE KELLY) [OG]');
+    expect(Tracker.ogKey('DONT GO JB STEMS 3 (Vocals)').startsWith(Tracker.ogKey('DONT GO JB STEMS 3.mp3')), isTrue);
     expect(t('Give It All To You').fileNameFor('Justin Bieber GIVE IT ALL TO YOU (01) JB writingonly'), 'Give It All To You (writingonly)');
   });
 
@@ -67,6 +70,13 @@ void main() {
         const CollectionEntry('Double Negative', 'Unreleased', version: 'V2', notes: 'OG Filename: DOUBLE NEGATIVE (03) JB POO endofnight', status: 'leaked'),
         bizzle);
     expect(pb.single.title, contains('POO BEAR'));
+  });
+
+  test('a remix is never the plain song on Bieberpedia', () {
+    final justice = collectionEras.firstWhere((e) => e.key == 'justice');
+    final lists = {justice: [const CollectionEntry('Unstable', 'Justice', feat: 'The Kid LAROI')]};
+    expect(EraOrganizer.bieberpediaEntryFor(const TrackerSong('Justice', 'Unstable (Khaled Remix) (FT. THE KID LAROI)'), lists), isNull);
+    expect(EraOrganizer.bieberpediaEntryFor(const TrackerSong('Justice', 'Unstable (FT. THE KID LAROI)'), lists)?.title, 'Unstable');
   });
 
   test('credits and original names pick the right version', () {

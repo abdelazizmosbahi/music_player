@@ -89,6 +89,9 @@ class TrackerSong {
     }
     // Title first, then the people credited: "ft. Pooh Bear Just Like You".
     take(cleanTitle.split(RegExp(r'\s+')));
+    // Words of the full title (its [OG], [V2]…) aren't repeated after it.
+    final inTitle = {for (final w in title.split(RegExp(r'[\s\[\]\(\)]+'))) a(w)}..remove('');
+    words.removeWhere((w) => inTitle.contains(a(w)));
     final credits = RegExp(r'\((?:by|ft\.?|feat\.?|with)\s+([^)]*)\)', caseSensitive: false).allMatches(title).map((m) => m[1]!).join(' ');
     take(credits.replaceAll('&', ' ').split(RegExp(r'\s+')));
     // Credits written another way: "JBalvin" (J BALVIN), "Sign" ($IGN).
@@ -275,10 +278,13 @@ class Tracker {
   /// (V1, or the credits) was named, not guessed. Sure: the original file
   /// name, or the version with the length, or one version alone that
   /// long.
-  static ({TrackerSong song, bool sure, bool named})? forFile(Song s) {
+  /// [by]: how it was found — 'og' (original file name), 'credits',
+  /// 'single' (the only version), 'version' (a number in the name),
+  /// 'length'. Only the first three prove it.
+  static ({TrackerSong song, bool sure, bool named, String by})? forFile(Song s) {
     final file = s.filePath.split('/').last.replaceAll(RegExp(r'\.[^.]+$'), '');
     final og = _byOg[ogKey(file)];
-    if (og != null) return (song: og, sure: true, named: true);
+    if (og != null) return (song: og, sure: true, named: true, by: 'og');
     final hits = [..._same(s.title), ..._same(file)].toSet().toList();
     if (hits.isEmpty) return null;
     // Not the version field: it counts the way Bieberpedia does, the
@@ -295,7 +301,7 @@ class Tracker {
       return c.isNotEmpty && c.every(said.contains);
     }).toList();
     if (byCredit.length == 1) {
-      return (song: byCredit.single, sure: gap(byCredit.single) <= 4, named: true);
+      return (song: byCredit.single, sure: gap(byCredit.single) <= 4, named: true, by: 'credits');
     }
     // A version whose credits the file doesn't mention is another take.
     final plain = hits.where((t) => _credits(t.title).every(said.contains)).toList();
@@ -303,7 +309,7 @@ class Tracker {
     final byVersion = v == null ? <TrackerSong>[] : pool0.where((t) => TitleKey.of('x', version: t.version).version == v).toList();
     if (byVersion.isNotEmpty) {
       byVersion.sort((a, b) => gap(a) - gap(b));
-      return (song: byVersion.first, sure: gap(byVersion.first) <= 4, named: true);
+      return (song: byVersion.first, sure: gap(byVersion.first) <= 4, named: true, by: hits.length == 1 ? 'single' : 'version');
     }
     // No version named (or one the tracker doesn't have): the length.
     final pool = [...pool0]..sort((a, b) => gap(a) - gap(b));
@@ -311,7 +317,7 @@ class Tracker {
     final next = pool.length > 1 ? gap(pool[1]) : 1 << 30;
     // One version that long, the others clearly not.
     final sure = v == null && gap(best) <= 2 && next >= 6;
-    return (song: best, sure: sure, named: false);
+    return (song: best, sure: sure, named: false, by: hits.length == 1 ? 'single' : 'length');
   }
 }
 
