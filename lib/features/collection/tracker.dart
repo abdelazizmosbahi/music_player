@@ -236,6 +236,19 @@ class Tracker {
     final hits = _same(e.title)..sort((a, b) => (mine.contains(a.era) ? 0 : 1) - (mine.contains(b.era) ? 0 : 1));
     final v = TitleKey.of(e.title, version: e.version).version;
     if (v == null) return hits;
+    // The two count versions differently: what they agree on first.
+    // Bieberpedia's notes quote the original file name…
+    final notes = (e.notes ?? '').toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    if (notes.isNotEmpty) {
+      final byOg = hits.where((t) => t.og != null && ogKey(t.og!).length > 5 && notes.contains(ogKey(t.og!))).toList();
+      if (byOg.isNotEmpty) return byOg;
+    }
+    // …or the guest ("with Chris Brown" is the tracker's FT. CHRIS BROWN).
+    if (e.feat != null) {
+      final guest = e.feat!.split(',').first.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+      final byGuest = hits.where((t) => _credits(t.title).join().contains(guest) || guest.contains(_credits(t.title).join())).where((t) => _credits(t.title).isNotEmpty).toList();
+      if (byGuest.isNotEmpty) return byGuest;
+    }
     final exact = hits.where((t) => t.version != null && TitleKey.of('x', version: t.version).version == v).toList();
     return exact.isEmpty ? hits : exact;
   }
@@ -268,7 +281,9 @@ class Tracker {
     if (og != null) return (song: og, sure: true, named: true);
     final hits = [..._same(s.title), ..._same(file)].toSet().toList();
     if (hits.isEmpty) return null;
-    final k = TitleKey.of(s.title, version: s.version.isEmpty ? null : s.version);
+    // Not the version field: it counts the way Bieberpedia does, the
+    // tracker's numbers differ (only the title and file name are read).
+    final k = TitleKey.of(s.title);
     final fk = TitleKey.of(file);
     final v = k.version ?? fk.version;
     int gap(TrackerSong t) => t.duration == null ? 1 << 30 : (t.duration!.inSeconds - s.duration.inSeconds).abs();

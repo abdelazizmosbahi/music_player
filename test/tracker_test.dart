@@ -57,6 +57,18 @@ void main() {
     expect(t('Give It All To You').fileNameFor('Justin Bieber GIVE IT ALL TO YOU (01) JB writingonly'), 'Give It All To You (writingonly)');
   });
 
+  test('Bieberpedia and tracker versions are paired by guest and original name', () {
+    final changes = collectionEras.firstWhere((e) => e.key == 'changes');
+    final bizzle = collectionEras.firstWhere((e) => e.key == 'bizzle');
+    final cb = Tracker.forEntry(const CollectionEntry('Double Negative', 'Unreleased', version: 'V3', feat: 'Chris Brown', status: 'leaked'), changes);
+    expect(cb.single.length, '3:08');
+    expect(cb.single.title, contains('CHRIS BROWN'));
+    final pb = Tracker.forEntry(
+        const CollectionEntry('Double Negative', 'Unreleased', version: 'V2', notes: 'OG Filename: DOUBLE NEGATIVE (03) JB POO endofnight', status: 'leaked'),
+        bizzle);
+    expect(pb.single.title, contains('POO BEAR'));
+  });
+
   test('credits and original names pick the right version', () {
     final cb = Tracker.forFile(song('/x/Justin Bieber - Double Negative [V1] (Chris Brown).mp3', 'Double Negative', 188))!;
     expect(cb.song.title, contains('CHRIS BROWN'));

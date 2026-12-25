@@ -47,7 +47,17 @@ class MediaRepository {
     // files read it from the file (TIT3/subtitle), once, so "V1"/"V2" set
     // on a computer is known as soon as the files are on the phone.
     final versionOf = <String, String>{};
+    // Files whose tags were corrected on a computer in place (listed in
+    // moved_files.json with the same path): their version is read again,
+    // once, though Android kept them as the same song.
+    final moved0 = await _movedFiles();
+    await _reread.load();
+    final again = [
+      for (final s in deviceSongs)
+        if (existingIds.contains(s.id) && moved0[s.filePath] == s.filePath && _reread[s.filePath] == null) s.filePath,
+    ];
     final toRead = [
+      ...again,
       for (final s in deviceSongs)
         if (!existingIds.contains(s.id) &&
             s.version.isEmpty &&
@@ -134,6 +144,14 @@ class MediaRepository {
       batch.delete('songs', where: 'id = ?', whereArgs: [id]);
       changes++;
     }
+    for (final p in again) {
+      final v = versionOf[p];
+      if (v != null) {
+        batch.update('songs', {'version': v}, where: 'filePath = ? AND userEdited = 0', whereArgs: [p]);
+        changes++;
+      }
+      await _reread.put(p, 1);
+    }
     if (changes > 0) await batch.commit(noResult: true);
     // Path-keyed notes (instrumental links, versions, locks…) follow too.
     for (final e in follow.entries) {
@@ -144,6 +162,8 @@ class MediaRepository {
 
     return deviceSongs;
   }
+
+  static final _reread = SongStore('moved_reread');
 
   /// BIEBS/moved_files.json written when BIEBS was tidied on a computer:
   /// new path → old path.
