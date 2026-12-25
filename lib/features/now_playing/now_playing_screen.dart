@@ -1,3 +1,4 @@
+import '../stems/stems.dart';
 import '../../services/web_lyrics_sources.dart';
 import '../collection/era_organizer.dart';
 import '../instrumental/instrumental.dart';
@@ -445,6 +446,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   );
                 }),
                 InstrumentalSwitch(song: song),
+                StemsButton(song: song),
               ],
             ),
           ),

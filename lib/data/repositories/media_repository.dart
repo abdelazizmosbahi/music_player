@@ -118,7 +118,7 @@ class MediaRepository {
     final db = await _db.database;
     final results = await db.rawQuery('''
       SELECT * FROM songs
-      WHERE title LIKE ? OR artist LIKE ? OR album LIKE ?
+      WHERE (title LIKE ? OR artist LIKE ? OR album LIKE ?) AND LOWER(filePath) NOT LIKE '%/stems/%'
       ORDER BY title ASC
     ''', ['%$query%', '%$query%', '%$query%']);
 
@@ -228,6 +228,13 @@ class MediaRepository {
       orderBy: 'title ASC',
     );
     return maps.map(Song.fromMap).toList();
+  }
+
+  /// Files in stems folders (left out of the library).
+  Future<List<String>> stemPaths() async {
+    final db = await _db.database;
+    final rows = await db.rawQuery("SELECT filePath FROM songs WHERE LOWER(filePath) LIKE '%/stems/%'");
+    return [for (final r in rows) r['filePath'] as String];
   }
 
   /// Returns all albums (grouped from songs).

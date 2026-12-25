@@ -112,10 +112,19 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   /// seek lands in an MP3 from its bitrate, so the position says one
   /// thing and you hear another (a song and its instrumental then sound
   /// out of step, and parts don't start on the beat).
-  static AudioSource _source(String path) => ProgressiveAudioSource(Uri.file(path),
-      options: const ProgressiveAudioSourceOptions(
-          androidExtractorOptions: AndroidExtractorOptions(
-              constantBitrateSeekingEnabled: false, mp3Flags: AndroidExtractorOptions.flagMp3EnableIndexSeeking)));
+  ///
+  /// Only for songs that have an instrumental: an MP3 without a length
+  /// header (many leaks) then has no length until it's fully read, so it
+  /// shows 00:00 and every seek starts it over.
+  static AudioSource _source(String path) => exactSeek.contains(path)
+      ? ProgressiveAudioSource(Uri.file(path),
+          options: const ProgressiveAudioSourceOptions(
+              androidExtractorOptions: AndroidExtractorOptions(
+                  constantBitrateSeekingEnabled: false, mp3Flags: AndroidExtractorOptions.flagMp3EnableIndexSeeking)))
+      : AudioSource.file(path);
+
+  /// Songs and instrumentals of a pair (set from the library).
+  static final Set<String> exactSeek = {};
 
   Future<bool> _loadAlt(Song other) async {
     await _dropAlt();
@@ -124,6 +133,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
     final a = _newPlayer();
     _altOff = ownerPath == null ? 0 : (AltAlign.known(ownerPath, other.filePath) ?? 0);
     try {
+      exactSeek.add(other.filePath);
       await a.setAudioSource(_source(other.filePath), initialPosition: _atLeast0(owner.position + Duration(milliseconds: _altOff)));
       await a.setVolume(0);
       await _prepareLevel(a, other);

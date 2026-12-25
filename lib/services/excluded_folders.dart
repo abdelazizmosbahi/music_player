@@ -64,13 +64,15 @@ class ExcludedFolders {
   static Future<(String, List<Object>)?> sqlFilter([String column = 'filePath']) async {
     final list = await load();
     // Case-insensitive: "PhoneRecord" and "phonerecord" are the same folder.
-    // LocalWave's Trash is always left out.
+    // LocalWave's Trash and stems folders are always left out.
     final where = [
       '$column NOT LIKE ?',
+      'LOWER($column) NOT LIKE ?',
       ...list.map((_) => 'LOWER($column) NOT LIKE ? ' r"ESCAPE '\'"),
     ].join(' AND ');
     final args = [
       '%/.LocalWaveTrash/%',
+      '%/stems/%', // parts of songs, played from the song (Stems)
       for (final f in list) '${f.toLowerCase().replaceAll('%', r'\%').replaceAll('_', r'\_')}/%',
     ];
     return ('($where)', args.cast<Object>());

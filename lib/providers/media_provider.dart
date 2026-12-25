@@ -1,3 +1,5 @@
+import '../features/stems/stems.dart';
+import '../features/instrumental/instrumental.dart';
 import '../features/vault/vault.dart';
 import '../services/backup_service.dart';
 import '../services/native_bridge.dart';
@@ -97,7 +99,15 @@ final allSongsProvider = FutureProvider<List<Song>>((ref) async {
   Vault.store.changes.addListener(vaultChanged);
   ref.onDispose(() => Vault.store.changes.removeListener(vaultChanged));
   // Vault songs can be kept out of the main library (and so out of shuffle).
+  // Stems sit in their own folders: they play from the song, not as songs.
   final songs = await Vault.filter(await repo.getAllSongs());
+  Stems.setFiles(await repo.stemPaths());
+  await Instrumentals.store.load();
+  final pairs = Instrumentals.links(songs);
+  LocalWaveAudioHandler.exactSeek
+    ..clear()
+    ..addAll(pairs.keys)
+    ..addAll(pairs.values);
   CustomCovers.setAll(songs); // covers set in the app show everywhere
   SameTitle.update(songs);
   return songs;
