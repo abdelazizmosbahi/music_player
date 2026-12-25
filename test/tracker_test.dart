@@ -14,6 +14,18 @@ void main() {
     Tracker.setAll([for (final m in raw) TrackerSong.fromJson(m as Map)]);
   });
 
+  test('the Dart reader gives the same songs as the built-in file', () {
+    final csv = File("Justin Bieber's Unreleased Tracker - Unreleased songs.csv");
+    if (!csv.existsSync()) return; // the sheet is the user's, not in git
+    final songs = TrackerParser.parse(csv.readAsStringSync());
+    final built = jsonDecode(File('assets/tracker.json').readAsStringSync()) as List;
+    expect(songs.length, built.length);
+    expect(songs.map((s) => '${s.era}|${s.title}|${s.length}'), [for (final m in built) '${m['era']}|${m['title']}|${m['len']}']);
+    expect(songs.any((s) => jsonEncode(s.toJson()).contains('http')), isFalse);
+    expect(Tracker.csvLink('https://docs.google.com/spreadsheets/d/AbC-1_x/edit#gid=123'),
+        'https://docs.google.com/spreadsheets/d/AbC-1_x/export?format=csv&gid=123');
+  });
+
   test('versions of an entry, with lengths', () {
     final purpose = collectionEras.firstWhere((e) => e.key == 'purpose');
     final v = Tracker.forEntry(const CollectionEntry('Hit The Ground', 'Unreleased'), purpose);

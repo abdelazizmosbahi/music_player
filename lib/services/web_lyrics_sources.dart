@@ -131,6 +131,22 @@ class GeniusSource {
     return null;
   }
 
+  /// The song's "About" text on Genius (null when it has none).
+  static Future<String?> description(GeniusHit hit) async {
+    final path = hit.apiPath;
+    if (path == null) return null;
+    final body = await _get(Uri.https('genius.com', '/api$path', {'text_format': 'plain'}), userAgent: _ua);
+    if (body == null) return null;
+    try {
+      final song = (jsonDecode(body) as Map)['response']?['song'] as Map?;
+      final d = ((song?['description'] as Map?)?['plain'] as String?)?.trim();
+      // Genius puts "?" for songs nobody has written about.
+      return d == null || d.isEmpty || d == '?' ? null : d;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// YouTube id of the song's official video as listed on Genius, if any.
   static Future<String?> officialVideoId(GeniusHit hit) async {
     final path = hit.apiPath;

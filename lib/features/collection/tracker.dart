@@ -1,3 +1,6 @@
+import '../../services/song_store.dart';
+import 'package:path_provider/path_provider.dart';
+import 'dart:io';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -15,6 +18,26 @@ class TrackerSong {
   final bool star;
   const TrackerSong(this.era, this.title,
       {this.version, this.notes, this.length, this.recorded, this.leaked, this.available, this.hq, this.og, this.prod, this.section, this.aka = const [], this.star = false});
+
+  /// A stable id for marks: "Purpose|Hit The Ground [V1]".
+  String get id => '$era|$title';
+
+  Map<String, dynamic> toJson() => {
+        'era': era,
+        'title': title,
+        if (aka.isNotEmpty) 'aka': aka,
+        if (prod != null) 'prod': prod,
+        if (version != null) 'v': version,
+        if (notes != null) 'notes': notes,
+        if (length != null) 'len': length,
+        if (recorded != null) 'rec': recorded,
+        if (leaked != null) 'leaked': leaked,
+        if (available != null) 'have': available,
+        if (hq != null) 'hq': hq,
+        if (og != null) 'og': og,
+        if (star) 'star': true,
+        if (section != null) 'section': section,
+      };
 
   factory TrackerSong.fromJson(Map m) => TrackerSong(m['era'] as String, m['title'] as String,
       version: m['v'] as String?,
@@ -94,6 +117,67 @@ class TrackerSong {
 class Tracker {
   static List<TrackerSong>? _all;
   static Map<String, List<TrackerSong>> _byBase = {};
+  static Map<String, TrackerSong> _byOg = {};
+
+  /// Where the tracker comes from: built in, or a link you gave.
+  static final source = SongStore('tracker_source'); // url, fetched, count
+
+  static Future<File> _customFile() async =>
+      File('${(await getApplicationDocumentsDirectory()).path}/tracker_custom.json');
+
+  /// Fetches the tracker at [url] (a Google Sheets link, or a CSV file
+  /// link) and uses it from now on. Returns how many songs it has.
+  static Future<int> fetchFrom(String url) async {
+    // Keyboards add spaces after dots; links never have any.
+    url = url.replaceAll(RegExp(r'\s+'), '');
+    final csvUrl = csvLink(url);
+    final uri = Uri.tryParse(csvUrl);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) throw 'That isn\'t a link: paste the whole address of the sheet';
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    final String body;
+    try {
+      final req = await client.getUrl(uri);
+      final res = await req.close().timeout(const Duration(seconds: 40));
+      if (res.statusCode != 200) throw 'The link answered ${res.statusCode}: is the sheet shared with anyone who has the link?';
+      body = await res.transform(utf8.decoder).join();
+    } on SocketException {
+      throw 'No connection';
+    } on HandshakeException {
+      throw 'Couldn\'t open that address securely';
+    } finally {
+      client.close();
+    }
+    if (body.trimLeft().startsWith('<')) throw 'That link gives a web page, not the sheet: share it as "Anyone with the link"';
+    final songs = TrackerParser.parse(body);
+    if (songs.isEmpty) throw 'No songs found there: is it the "Unreleased songs" tab?';
+    await (await _customFile()).writeAsString(jsonEncode([for (final s in songs) s.toJson()]));
+    await source.load();
+    await source.put('url', url);
+    await source.put('fetched', DateTime.now().toIso8601String());
+    await source.put('count', songs.length);
+    setAll(songs);
+    return songs.length;
+  }
+
+  /// Back to the tracker built into the app.
+  static Future<void> useBuiltIn() async {
+    final f = await _customFile();
+    if (f.existsSync()) await f.delete();
+    await source.load();
+    for (final k in ['url', 'fetched', 'count']) {
+      await source.put(k, null);
+    }
+    _all = null;
+    await load();
+  }
+
+  /// A Google Sheets link → its CSV export (same tab).
+  static String csvLink(String url) {
+    final m = RegExp(r'docs\.google\.com/spreadsheets/d/([\w-]+)').firstMatch(url);
+    if (m == null) return url;
+    final gid = RegExp(r'[#&?]gid=(\d+)').firstMatch(url)?[1];
+    return 'https://docs.google.com/spreadsheets/d/${m[1]}/export?format=csv${gid == null ? '' : '&gid=$gid'}';
+  }
 
   /// Collection era key → tracker eras.
   static const eras = {
@@ -113,7 +197,14 @@ class Tracker {
 
   static Future<List<TrackerSong>> load() async {
     if (_all != null) return _all!;
-    final raw = jsonDecode(await rootBundle.loadString('assets/tracker.json')) as List;
+    String json;
+    try {
+      final f = await _customFile();
+      json = f.existsSync() ? await f.readAsString() : await rootBundle.loadString('assets/tracker.json');
+    } catch (_) {
+      json = await rootBundle.loadString('assets/tracker.json');
+    }
+    final raw = jsonDecode(json) as List;
     setAll([for (final m in raw) TrackerSong.fromJson(m as Map)]);
     return _all!;
   }
@@ -121,6 +212,11 @@ class Tracker {
   static void setAll(List<TrackerSong> songs) {
     _all = songs;
     _byBase = {};
+    _byOg = {
+      for (final t in songs)
+        if (t.og != null && t.og!.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '').length > 5)
+          t.og!.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ''): t,
+    };
     for (final t in songs) {
       for (final name in [t.title, ...t.aka]) {
         final b = TitleKey.of(name).base;
@@ -150,9 +246,8 @@ class Tracker {
   static ({TrackerSong song, bool sure})? forFile(Song s) {
     final file = s.filePath.split('/').last.replaceAll(RegExp(r'\.[^.]+$'), '');
     String alnum(String x) => x.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
-    for (final t in _all ?? const <TrackerSong>[]) {
-      if (t.og != null && alnum(t.og!).length > 5 && alnum(t.og!) == alnum(file)) return (song: t, sure: true);
-    }
+    final og = _byOg[alnum(file)];
+    if (og != null) return (song: og, sure: true);
     final hits = [..._same(s.title), ..._same(file)].toSet().toList();
     if (hits.isEmpty) return null;
     final k = TitleKey.of(s.title, version: s.version.isEmpty ? null : s.version);
@@ -169,5 +264,125 @@ class Tracker {
     final lengthOk = gap(best) <= 3;
     final sure = lengthOk && !versionMissing && (v != null || hits.length == 1);
     return (song: best, sure: sure);
+  }
+}
+
+/// Reads the tracker's "Unreleased songs" tab (CSV). Era sections are
+/// rows with the song counts in the first column; their names are
+/// pictures in the sheet, so they are told by their description. The
+/// links column is never read.
+class TrackerParser {
+  static const _eras = [
+    ('Justin Bieber was first born', 'Before My World'),
+    ('The very first EP', 'My World'),
+    ('My World 2.0 is the first', 'My World 2.0'),
+    ('Our World was a mixtape', 'Our World'),
+    ('A week after the compilation album My Worlds', 'My Worlds Acoustic'),
+    ('To accompany the release of the documentary', 'Never Say Never'),
+    ('While working on Believe', 'Under The Mistletoe'),
+    ('Believe marks an evolution', 'Believe'),
+    ('Journals marks', 'Journals'),
+    ('Throughout 2014', 'bizzle'),
+    ('During the summer of 2014, Justin began working with Cody', 'JB X CS'),
+    ('Purpose was the album', 'Purpose'),
+    ('In a recent interview, Martin Garrix', 'Rumoured EDM Album'),
+    ('Refers to era in between', 'Post-Purpose'),
+    ('Changes brings back', 'Changes'),
+    ('Just a year after the release of Changes', 'Justice'),
+    ('After the release of Justice', 'Post-Justice'),
+    ('After cancelling the Justice World Tour', 'Swag'),
+  ];
+
+  static String _era(List<String> header, int n) {
+    final d = header.length > 6 ? header[6].trim() : '';
+    for (final (start, name) in _eras) {
+      if (d.startsWith(start)) return name;
+    }
+    // A new era: its name if the sheet has one, else its number.
+    final named = header.length > 2 ? header[2].trim().split('\n').first : '';
+    return named.isNotEmpty ? named : 'Era $n';
+  }
+
+  static String _clean(String s) => s.replaceAll('⭐', '').replaceAll('✨', '').replaceAll(RegExp(r'[ \t]+'), ' ').trim();
+
+  static List<TrackerSong> parse(String csv) {
+    final rows = _rows(csv);
+    final out = <TrackerSong>[];
+    String? era, section;
+    var n = 0;
+    for (final raw in rows.skip(1)) {
+      final r = [...raw, ...List.filled(10, '')].sublist(0, 9); // never the links column
+      if (r[0].trim().isNotEmpty) {
+        era = _era(r, ++n);
+        section = null;
+        continue;
+      }
+      final name = r[2];
+      if (name.trim().isEmpty || era == null) continue;
+      if (r.sublist(3, 9).every((x) => x.trim().isEmpty)) {
+        section = _clean(name); // "Features with Justin Bieber"
+        continue;
+      }
+      final lines = [for (final l in name.split('\n')) if (_clean(l).isNotEmpty) _clean(l)];
+      final title = lines.first;
+      final notes = r[3].trim();
+      final og = RegExp(r'OG Filenames?:\s*([^\n]+)').firstMatch('$notes\n$name')?[1]?.trim();
+      String? v(String s) => s.trim().isEmpty ? null : s.trim();
+      out.add(TrackerSong(era, title,
+          version: RegExp(r'\[(V\d+[^\]]*)\]').firstMatch(title)?[1],
+          notes: v(notes),
+          length: v(r[4]),
+          recorded: v(r[5]),
+          leaked: v(r[6]),
+          available: v(r[7]),
+          hq: v(r[8]),
+          og: og,
+          prod: lines.skip(1).where((l) => l.toLowerCase().startsWith('(prod')).map((l) => l.replaceAll(RegExp(r'^\(prod\.?\s*|\)$', caseSensitive: false), '').trim()).firstOrNull,
+          section: section,
+          aka: [for (final l in lines.skip(1)) if (!l.toLowerCase().startsWith('(prod')) l],
+          star: name.contains('⭐')));
+    }
+    return out;
+  }
+
+  /// CSV with quoted fields that hold commas, quotes and line breaks.
+  static List<List<String>> _rows(String s) {
+    final rows = <List<String>>[];
+    var row = <String>[];
+    final f = StringBuffer();
+    var q = false;
+    for (var i = 0; i < s.length; i++) {
+      final c = s[i];
+      if (q) {
+        if (c == '"') {
+          if (i + 1 < s.length && s[i + 1] == '"') {
+            f.write('"');
+            i++;
+          } else {
+            q = false;
+          }
+        } else {
+          f.write(c);
+        }
+      } else if (c == '"') {
+        q = true;
+      } else if (c == ',') {
+        row.add(f.toString());
+        f.clear();
+      } else if (c == '\n' || c == '\r') {
+        if (c == '\r' && i + 1 < s.length && s[i + 1] == '\n') i++;
+        row.add(f.toString());
+        f.clear();
+        rows.add(row);
+        row = <String>[];
+      } else {
+        f.write(c);
+      }
+    }
+    if (f.isNotEmpty || row.isNotEmpty) {
+      row.add(f.toString());
+      rows.add(row);
+    }
+    return rows;
   }
 }

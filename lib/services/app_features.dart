@@ -32,6 +32,8 @@ enum Feature {
       Icons.sticky_note_2_outlined, 'Player'),
   collection('Collection tracker', 'Per era: which songs and versions you have and which are missing (Bieberpedia)',
       Icons.fact_check_rounded, 'Library'),
+  geniusAbout('Song stories from Genius', 'For other artists: the Genius description of the song over the cover, like Bieberpedia',
+      Icons.auto_stories_rounded, 'Player'),
   stems('Stems', 'Songs with a stems folder (STEMS/<song>): a ring of parts to mute or hear alone',
       Icons.donut_large_rounded, 'Player'),
   eraOrganizer('Organize by era', 'Leaks to their Bieberpedia era folder, instrumentals and demos next to their song, tracker names, album folder names; lock files to keep them put',
@@ -119,7 +121,7 @@ const _hiddenInSimple = {
   Feature.playerShare, Feature.playerEq, Feature.fixInfoMenu, Feature.restoreInfo,
   Feature.moveSong, Feature.ringtoneMaker, Feature.downloads, Feature.tabFolders,
   Feature.tabGenres, Feature.artistPhotos, Feature.artistFilters, Feature.folderTapSelects,
-  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions, Feature.lyricsFind, Feature.versions, Feature.versionDiff, Feature.bpVersions, Feature.familyTree, Feature.eraMode, Feature.concerts, Feature.collection, Feature.linerNotes, Feature.songParts, Feature.instrumentals, Feature.eraOrganizer, Feature.stems,
+  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions, Feature.lyricsFind, Feature.versions, Feature.versionDiff, Feature.bpVersions, Feature.familyTree, Feature.eraMode, Feature.concerts, Feature.collection, Feature.linerNotes, Feature.songParts, Feature.instrumentals, Feature.eraOrganizer, Feature.stems, Feature.geniusAbout,
 };
 
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {

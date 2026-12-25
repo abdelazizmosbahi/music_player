@@ -1,3 +1,4 @@
+import '../../services/song_store.dart';
 import '../../services/app_features.dart';
 import '../bp_versions/bp_versions.dart';
 import 'package:flutter/material.dart';
@@ -12,7 +13,24 @@ final bieberpediaInfoProvider =
   return BieberpediaSource.instance.infoFor(song);
 });
 
-/// For Justin Bieber songs: the song's story from Bieberpedia over the cover.
+/// Other artists: the song's "About" from Genius, kept per file (so it
+/// shows offline after the first time). '' = Genius has none.
+final geniusAboutProvider = FutureProvider.family<String?, Song>((ref, song) async {
+  if (!AppFeatures.isOn(Feature.geniusAbout)) return null;
+  await _about.load();
+  final saved = _about[song.filePath];
+  if (saved is String) return saved.isEmpty ? null : saved;
+  final hit = await GeniusSource.bestHit(song.title, song.artist);
+  if (hit == null) return null; // offline or not found: ask again next time
+  final d = await GeniusSource.description(hit);
+  await _about.put(song.filePath, d ?? '');
+  return d;
+});
+
+final _about = SongStore('genius_about');
+
+/// For Justin Bieber songs: the song's story from Bieberpedia over the cover;
+/// for other artists, Genius's description.
 /// Collapsed = short preview at the bottom; tap to read it all; tap again to
 /// close. Nothing is drawn when there is no description.
 class SongStoryOverlay extends ConsumerStatefulWidget {
@@ -34,10 +52,10 @@ class _SongStoryOverlayState extends ConsumerState<SongStoryOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    if (!BieberpediaSource.isBieberSong(widget.song)) return const SizedBox.shrink();
-    final info = ref.watch(bieberpediaInfoProvider(widget.song)).valueOrNull;
+    final genius = !BieberpediaSource.isBieberSong(widget.song);
+    final info = genius ? null : ref.watch(bieberpediaInfoProvider(widget.song)).valueOrNull;
     final multi = (info?.multi ?? false) && AppFeatures.isOn(Feature.bpVersions);
-    final text = info?.description ??
+    final text = genius ? ref.watch(geniusAboutProvider(widget.song)).valueOrNull : info?.description ??
         (multi
             ? '${info!.versions.length} versions of this song on Bieberpedia: '
                 '${info.versions.map((v) => v.name).join(', ')}. Choose the one that is your file.'
@@ -82,7 +100,7 @@ class _SongStoryOverlayState extends ConsumerState<SongStoryOverlay> {
                   const SizedBox(width: 5),
                   Flexible(
                     child: Text(
-                      multi ? 'BIEBERPEDIA' : 'BIEBERPEDIA · ${_expanded ? 'tap to close' : 'tap to read'}',
+                      multi ? 'BIEBERPEDIA' : '${genius ? 'GENIUS' : 'BIEBERPEDIA'} · ${_expanded ? 'tap to close' : 'tap to read'}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.labelSmall.copyWith(

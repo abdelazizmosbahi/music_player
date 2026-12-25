@@ -1,3 +1,4 @@
+import 'tracker_screen.dart';
 import '../../shared_widgets/mini_player.dart';
 import 'tracker.dart';
 import '../../services/app_features.dart';
@@ -491,6 +492,11 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
       bottomNavigationBar: const SafeArea(top: false, child: MiniPlayer()),
       appBar: AppBar(title: const Text('Collection'), actions: [
         IconButton(
+          tooltip: 'Tracker',
+          icon: const Icon(Icons.table_chart_rounded),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TrackerScreen())),
+        ),
+        IconButton(
           tooltip: 'Search the collection',
           icon: const Icon(Icons.search_rounded),
           onPressed: () async {
@@ -514,6 +520,13 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
           child: Text('Songs and versions per era from Bieberpedia, checked against your files.',
               style: TextStyle(color: Colors.white60)),
         ),
+        ListTile(
+          leading: const CircleAvatar(backgroundColor: Colors.white10, child: Icon(Icons.table_chart_rounded, color: AppColors.accent)),
+          title: const Text('Unreleased Tracker', style: TextStyle(fontSize: 17)),
+          subtitle: const Text('Every unreleased song and version, and which you have'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TrackerScreen())),
+        ),
         for (final era in collectionEras)
           ListTile(
             leading: EraCover(era: era, songs: all, size: 48),
@@ -523,13 +536,9 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
                 : 'You have ${_counts[era.key]!.$1} of ${_counts[era.key]!.$2}'),
             trailing: _counts[era.key] == null
                 ? null
-                : SizedBox(
-                    width: 44,
-                    child: LinearProgressIndicator(
-                      value: _counts[era.key]!.$2 == 0 ? 0 : _counts[era.key]!.$1 / _counts[era.key]!.$2,
-                      color: AppColors.accent,
-                      backgroundColor: Colors.white12,
-                    ),
+                : Text(
+                    '${_counts[era.key]!.$2 == 0 ? 0 : (_counts[era.key]!.$1 * 100 / _counts[era.key]!.$2).round()}%',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                   ),
             onTap: () async {
               await Navigator.of(context)
