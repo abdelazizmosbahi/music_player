@@ -1097,6 +1097,25 @@ class _LocateSongScreenState extends State<LocateSongScreen> {
   }
 }
 
+/// Songs of yours whose cover can stand for [era]: the official album
+/// first, then files tagged "<Era> Era".
+List<Song> eraCoverSongs(CollectionEra era, List<Song> songs) {
+  String n(String s) => s.toLowerCase().replaceAll(RegExp(r'\s*[\(\[].*$'), '').replaceAll(RegExp(r'[^a-z0-9]+'), '');
+  final albums = {for (final a in era.albums) n(a)};
+  final eraNames = {n(era.name), for (final u in era.unreleased) n(u)};
+  final first = <Song>[], second = <Song>[];
+  for (final s in songs) {
+    if (!BieberpediaSource.isBieberSong(s) || int.tryParse(s.id) == null) continue;
+    final a = n(s.album);
+    if (albums.contains(a)) {
+      first.add(s);
+    } else if (a.endsWith('era') && eraNames.contains(a.substring(0, a.length - 3))) {
+      second.add(s);
+    }
+  }
+  return [...first, ...second];
+}
+
 /// A song of yours whose cover stands for [era]: the official album first,
 /// then a file tagged "<Era> Era".
 Song? eraCoverSong(CollectionEra era, List<Song> songs) {
@@ -1113,6 +1132,48 @@ Song? eraCoverSong(CollectionEra era, List<Song> songs) {
   return second;
 }
 
+/// The era's cover picture: the first of its songs that has one (the
+/// official album, then "<Era> Era" files, then any file of yours from
+/// the era's list). Remembered per era.
+class EraArt {
+  static final _found = <String, Uint8List?>{};
+  static final _busy = <String, Future<Uint8List?>>{};
+  static List<Song>? _for;
+
+  static Future<Uint8List?> of(CollectionEra era, List<Song> songs) {
+    if (!identical(songs, _for) && songs.isNotEmpty) {
+      _for = songs;
+      _found.clear();
+      _busy.clear();
+    }
+    if (_found.containsKey(era.key)) return Future.value(_found[era.key]);
+    return _busy[era.key] ??= () async {
+      final tried = <String>{};
+      Future<Uint8List?> tryAll(Iterable<Song> cands) async {
+        for (final s in cands) {
+          final id = int.tryParse(s.id);
+          if (id == null || !tried.add(s.id)) continue;
+          final b = await ArtworkCache.load(id);
+          if (b != null) return b;
+          if (tried.length > 40) break;
+        }
+        return null;
+      }
+
+      var b = await tryAll(eraCoverSongs(era, songs));
+      if (b == null) {
+        final list = await Collection.cached(era);
+        if (list != null) {
+          final m = Collection.match(list, songs);
+          b = await tryAll([for (final f in m.values) ...f.sure]);
+        }
+      }
+      if (songs.isNotEmpty) _found[era.key] = b;
+      return b;
+    }();
+  }
+}
+
 class EraCover extends StatelessWidget {
   final CollectionEra era;
   final List<Song> songs;
@@ -1121,10 +1182,18 @@ class EraCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = eraCoverSong(era, songs);
-    if (s != null) {
-      return AlbumArtPlaceholder(size: size, songId: int.tryParse(s.id), title: era.name, borderRadius: BorderRadius.circular(size * 0.16));
-    }
+    return FutureBuilder<Uint8List?>(
+      future: EraArt.of(era, songs),
+      builder: (_, snap) => snap.data == null
+          ? _gradient()
+          : ClipRRect(
+              borderRadius: BorderRadius.circular(size * 0.16),
+              child: Image.memory(snap.data!, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true),
+            ),
+    );
+  }
+
+  Widget _gradient() {
     return Container(
       width: size,
       height: size,
@@ -1149,13 +1218,10 @@ class EraCoverBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = eraCoverSong(era, songs);
-    final id = s == null ? null : int.tryParse(s.id);
     return Stack(fit: StackFit.expand, children: [
       ColoredBox(color: eraByKey(era.look)?.colors.last ?? Colors.black),
-      if (id != null)
         FutureBuilder<Uint8List?>(
-          future: ArtworkCache.load(id),
+          future: EraArt.of(era, songs),
           builder: (_, snap) => snap.data == null
               ? const SizedBox.shrink()
               : ImageFiltered(

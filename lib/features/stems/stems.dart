@@ -1,3 +1,6 @@
+import 'package:path_provider/path_provider.dart';
+import 'package:ffmpeg_kit_flutter_new_audio/return_code.dart';
+import 'package:ffmpeg_kit_flutter_new_audio/ffmpeg_kit.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -12,11 +15,25 @@ import '../../providers/media_provider.dart';
 import '../../services/app_features.dart';
 import '../../shared_widgets/album_art_placeholder.dart';
 
-/// One part of a song (vocals, drums, bass…).
+/// One part of a song (vocals, drums, bass…), or a group of parts mixed
+/// into one file ([parts] = the files in it).
 class Stem {
   final String path;
   final String label;
-  const Stem(this.path, this.label);
+  final List<String> parts;
+  const Stem(this.path, this.label, [this.parts = const []]);
+
+  /// "Drums" for kick, snare, hat, toms, cymbals…
+  static String groupOf(String label) {
+    final l = label.toLowerCase().replaceAll(' ', '');
+    if (RegExp(r'back|bgv|harmon|adlib|choir|ohh|ooh').hasMatch(l)) return 'Backing vocals';
+    if (RegExp(r'vocal|vox|voice|lead').hasMatch(l) && !l.contains('synthlead')) return 'Vocals';
+    if (RegExp(r'drum|kick|snare|hat|tom|cymbal|crash|ride|perc|tamb|clap|shaker|808').hasMatch(l)) return 'Drums';
+    if (l.contains('bass')) return 'Bass';
+    if (RegExp(r'guitar|acoustic').hasMatch(l)) return 'Guitar';
+    if (RegExp(r'piano|key|synth|pad|pluck|organ|string|chord|lead').hasMatch(l)) return 'Keys & synths';
+    return 'FX';
+  }
 
   IconData get icon {
     final l = label.toLowerCase();
@@ -166,9 +183,10 @@ class StemsScreen extends StatefulWidget {
 }
 
 class _StemsScreenState extends State<StemsScreen> {
-  late final List<Stem> _stems = Stems.list(widget.dir);
-  late final List<AudioPlayer> _players = [for (final _ in _stems) AudioPlayer()];
-  late final List<bool> _on = [for (final _ in _stems) true];
+  List<Stem> _stems = const [];
+  List<AudioPlayer> _players = const [];
+  List<bool> _on = const [];
+  String? _preparing;
   int? _solo;
   bool _ready = false, _playing = false;
   String? _error;
@@ -181,8 +199,59 @@ class _StemsScreenState extends State<StemsScreen> {
     _load();
   }
 
+  /// Many parts (I'll Show You has 24) are too many to play at once and
+  /// to tap: they are mixed into a few groups, once, and kept in the cache.
+  static const _maxParts = 6;
+
+  Future<List<Stem>> _groups(List<Stem> all) async {
+    if (all.length <= _maxParts) return all;
+    final by = <String, List<Stem>>{};
+    for (final s in all) {
+      (by[Stem.groupOf(s.label)] ??= []).add(s);
+    }
+    const order = ['Vocals', 'Backing vocals', 'Drums', 'Bass', 'Keys & synths', 'Guitar', 'FX'];
+    final dir = Directory('${(await getApplicationCacheDirectory()).path}/stems_mix/${widget.dir.hashCode.toUnsigned(32)}');
+    await dir.create(recursive: true);
+    final out = <Stem>[];
+    var n = 0;
+    for (final g in order.where(by.containsKey)) {
+      final parts = by[g]!;
+      if (parts.length == 1) {
+        out.add(Stem(parts.single.path, g, [parts.single.label]));
+        continue;
+      }
+      // FLAC at the fastest level: no lossy encode, so mixing is quick.
+      final file = File('${dir.path}/${g.replaceAll(RegExp(r'[^A-Za-z]'), '')}.flac');
+      if (mounted) setState(() => _preparing = 'Mixing ${g.toLowerCase()} (${++n})…');
+      if (!file.existsSync()) {
+        final tmp = File('${file.path}.tmp.flac');
+        final s = await FFmpegKit.executeWithArguments([
+          '-y',
+          for (final p in parts) ...['-i', p.path],
+          '-filter_complex', 'amix=inputs=${parts.length}:normalize=0:duration=longest',
+          '-c:a', 'flac', '-compression_level', '0',
+          tmp.path,
+        ]);
+        if (!ReturnCode.isSuccess(await s.getReturnCode()) || !tmp.existsSync()) {
+          throw "Couldn't mix the ${g.toLowerCase()}";
+        }
+        await tmp.rename(file.path);
+      }
+      out.add(Stem(file.path, g, [for (final p in parts) p.label]));
+    }
+    return out;
+  }
+
   Future<void> _load() async {
     try {
+      final stems = await _groups(Stems.list(widget.dir));
+      if (!mounted) return;
+      setState(() {
+        _preparing = null;
+        _stems = stems;
+        _players = [for (final _ in stems) AudioPlayer()];
+        _on = [for (final _ in stems) true];
+      });
       final lens = await Future.wait([
         for (var i = 0; i < _stems.length; i++) _players[i].setFilePath(_stems[i].path, initialPosition: widget.startAt),
       ]);
@@ -231,9 +300,10 @@ class _StemsScreenState extends State<StemsScreen> {
       _pause();
       return;
     }
-    if (++_drifts % 8 != 0) return; // every 2 s
+    if (++_drifts % 16 != 0) return; // every 4 s
+    // Only a real drift is put right: every seek while playing is heard.
     for (final p in _players.skip(1)) {
-      if ((p.position - lead).inMilliseconds.abs() > 90) p.seek(_players.first.position);
+      if ((p.position - lead).inMilliseconds.abs() > 150) p.seek(_players.first.position);
     }
   }
 
@@ -297,6 +367,19 @@ class _StemsScreenState extends State<StemsScreen> {
         ),
         body: _error != null
             ? Center(child: Text("Couldn't open the stems: $_error", textAlign: TextAlign.center))
+            : _preparing != null || (!_ready && _stems.isEmpty)
+            ? Center(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const CircularProgressIndicator(color: AppColors.accent),
+                  const SizedBox(height: 12),
+                  Text(_preparing ?? 'Opening the stems…'),
+                  if (_preparing != null)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text('Only the first time', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                    ),
+                ]),
+              )
             : _stems.isEmpty
             ? const Center(child: Text('No audio files in this stems folder'))
             : ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
@@ -329,6 +412,15 @@ class _StemsScreenState extends State<StemsScreen> {
                 const SizedBox(height: 8),
                 const Text('Tap a part to mute it · hold to hear it alone',
                     textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 12)),
+                // Grouped: what each slice holds.
+                if (_stems.any((s) => s.parts.length > 1))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
+                    child: Text(
+                        [for (final s in _stems) if (s.parts.length > 1) '${s.label}: ${s.parts.join(', ')}'].join('\n'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white38, fontSize: 11, height: 1.4)),
+                  ),
                 const SizedBox(height: 12),
                 Slider(
                   value: _pos.inMilliseconds.clamp(0, max(1, _len.inMilliseconds)).toDouble(),

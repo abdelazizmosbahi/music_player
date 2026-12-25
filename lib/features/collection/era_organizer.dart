@@ -90,14 +90,17 @@ class EraOrganizer {
     // Which eras Bieberpedia puts each file in (sure matches and your picks).
     final erasOf = <String, Set<CollectionEra>>{};
     final lists = <CollectionEra, List<CollectionEntry>>{};
+    final entriesOf = <String, Set<CollectionEntry>>{}; // file → Bieberpedia entries it is
     for (final era in collectionEras) {
       onStep?.call(era.name);
       final list = await Collection.cached(era) ?? (await Collection.fetch(era)).$1;
       if (list == null) continue;
       lists[era] = list;
-      for (final f in Collection.match(list, all).values) {
-        for (final s in f.sure) {
+      final m = Collection.match(list, all);
+      for (final e in list) {
+        for (final s in m[e.id]?.sure ?? const <Song>[]) {
           (erasOf[s.filePath] ??= {}).add(era);
+          (entriesOf[s.filePath] ??= {}).add(e);
         }
       }
     }
@@ -146,7 +149,7 @@ class EraOrganizer {
       moving.add(ins.filePath);
     }
     _demos(all, lists, moves, moving, after);
-    await _renames(all, moves);
+    await _renames(all, moves, entriesOf);
     return moves;
   }
 
@@ -205,7 +208,7 @@ class EraOrganizer {
 
   /// Leaks named as the tracker does ("Hit The Ground [V1]"): sure ones are
   /// ticked, the others suggested.
-  static Future<void> _renames(List<Song> all, List<OrganizeMove> moves) async {
+  static Future<void> _renames(List<Song> all, List<OrganizeMove> moves, Map<String, Set<CollectionEntry>> entriesOf) async {
     await Tracker.load();
     final planned = {for (final m in moves) m.song.filePath: m};
     final taken = <String>{};
@@ -220,15 +223,23 @@ class EraOrganizer {
       final t = r.song;
       final base = fileBaseName(s.filePath);
       final keep = _jb.hasMatch(base) ? 'Justin Bieber - ' : '';
-      final name = '$keep${t.fileNameFor(base)}'.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-      if (_alnum(base.replaceFirst(_jb, '')) == _alnum(t.fileNameFor(base))) continue;
+      // The title as Bieberpedia names it (one sure entry), else the tracker's.
+      final es = entriesOf[s.filePath];
+      final e = es != null && es.length == 1 ? es.single : null;
+      final title = e == null
+          ? t.tagTitle
+          : '${e.title}${e.version == null ? (t.version == null ? '' : ' [${t.version}]') : ' [${e.version!.replaceAll(RegExp(r'[\[\]]'), '')}]'}';
+      final nameOk = _alnum(base.replaceFirst(_jb, '')) == _alnum(t.fileNameFor(base));
+      if (nameOk && title == s.title) continue;
+      final name = nameOk ? base : '$keep${t.fileNameFor(base)}'.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
       final folder = planned[s.filePath]?.toFolder ?? _dir(s.filePath);
       final key = '$folder/${name.toLowerCase()}';
-      if (!taken.add(key) || File('$folder/$name${fileExtension(s.filePath)}').existsSync()) continue;
+      if (!taken.add(key) || (!nameOk && File('$folder/$name${fileExtension(s.filePath)}').existsSync())) continue;
       final sameEra = (Tracker.eras[era.key] ?? const []).contains(t.era);
       moves.add(OrganizeMove(s, _dir(s.filePath), null,
-          'Tracker: ${t.title}${t.length == null ? '' : ' · ${t.length}'} (${t.era})${r.sure && sameEra ? '' : ' · check it'}',
-          kind: OrganizeKind.rename, newName: name, newTitle: t.tagTitle, suggestion: !(r.sure && sameEra)));
+          '${nameOk ? 'Title' : 'Tracker'}: ${t.title}${t.length == null ? '' : ' · ${t.length}'} (${t.era})${r.sure && sameEra ? '' : ' · check it'}'
+          '${title == s.title ? '' : '\nTitle → $title${e == null ? '' : ' (Bieberpedia)'}'}',
+          kind: OrganizeKind.rename, newName: name, newTitle: title, suggestion: !(r.sure && sameEra)));
     }
   }
 
@@ -283,7 +294,10 @@ class EraOrganizer {
   }
 
   // ─── Names given by LocalWave, so they can be put back ───
-  static final renamed = SongStore('renamed_files'); // new path → {name, title}
+  // Kept in BIEBS too, so a reinstall (or the other build) can still put
+  // names back.
+  static final renamed = SongStore('renamed_files', // new path → {name, title}
+      mirror: '/storage/emulated/0/ASIZ/1_emotion/1 emotion/BIEBS/renamed_files.json');
 
   static Future<Song> rename(WidgetRef ref, Song s, String name, String title) async {
     await renamed.load();

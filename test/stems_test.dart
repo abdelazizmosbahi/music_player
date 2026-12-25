@@ -14,6 +14,12 @@ void main() {
       File('${g.path}/$n').writeAsStringSync('x');
     }
     expect(Stems.list(g.path).map((s) => s.label), ['Bass', 'Piano guitar', 'Vocals']);
+    final groups = {for (final n in ['JBLeadVocals1', 'SynthLead', 'Hi-Hat', 'KickDrum', 'OhhhsEffects', 'Bass', 'KeyPads', 'Pluck', 'Woosh', 'Tambourine', 'home guitar 2', 'Backingvocals']) n: Stem.groupOf(n)};
+    expect(groups, {
+      'JBLeadVocals1': 'Vocals', 'SynthLead': 'Keys & synths', 'Hi-Hat': 'Drums', 'KickDrum': 'Drums',
+      'OhhhsEffects': 'Backing vocals', 'Bass': 'Bass', 'KeyPads': 'Keys & synths', 'Pluck': 'Keys & synths',
+      'Woosh': 'FX', 'Tambourine': 'Drums', 'home guitar 2': 'Guitar', 'Backingvocals': 'Backing vocals',
+    });
     expect(Stems.key('What Do You Mean? (Acoustic Version)'), Stems.key('What Do You Mean (Acoustic Version)'));
   });
 }
