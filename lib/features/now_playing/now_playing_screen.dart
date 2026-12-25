@@ -1027,8 +1027,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                               spacing: 6,
                               runSpacing: 6,
                               children: [
-                                for (final v in const ['OG', 'Demo', 'Edit', 'Remix', 'Live', 'Acoustic',
-                                    'Sped up', 'Slowed', 'Extended', 'V2', 'V3'])
+                                for (final v in const ['OG', 'Demo', 'Instrumental', 'Edit', 'Remix', 'Live', 'Acoustic',
+                                    'Sped up', 'Slowed', 'Extended', 'V1', 'V2', 'V3'])
                                   GestureDetector(
                                     onTap: () => setSheetState(() => versionController.text = v),
                                     child: VersionBadge(v, fontSize: 11),

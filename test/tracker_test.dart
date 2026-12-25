@@ -1,3 +1,4 @@
+import 'package:localwave/features/collection/era_organizer.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +25,15 @@ void main() {
     expect(songs.any((s) => jsonEncode(s.toJson()).contains('http')), isFalse);
     expect(Tracker.csvLink('https://docs.google.com/spreadsheets/d/AbC-1_x/edit#gid=123'),
         'https://docs.google.com/spreadsheets/d/AbC-1_x/export?format=csv&gid=123');
+  });
+
+  test('Bieberpedia or tracker era: the recording date decides', () {
+    CollectionEra e(String k) => collectionEras.firstWhere((c) => c.key == k);
+    expect(EraOrganizer.decideEra(e('bizzle'), e('changes'), '2015')!.era.key, 'bizzle');
+    expect(EraOrganizer.decideEra(e('changes'), e('justice'), 'Aug 2020')!.era.key, 'justice'); // fits both: tracker
+    expect(EraOrganizer.decideEra(e('justice'), e('postjustice'), null)!.era.key, 'postjustice');
+    expect(EraOrganizer.decideEra(e('purpose'), null, null)!.era.key, 'purpose');
+    expect(EraOrganizer.collectionEraOf('Rumoured EDM Album')!.key, 'purpose');
   });
 
   test('versions of an entry, with lengths', () {

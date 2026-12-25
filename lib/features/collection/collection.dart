@@ -1,3 +1,4 @@
+import '../../shared_widgets/song_file_section.dart';
 import 'tracker_screen.dart';
 import '../../shared_widgets/mini_player.dart';
 import 'tracker.dart';
@@ -565,7 +566,7 @@ bool _owned(CollectionEntry e, EntryFiles? f) => (f?.owned ?? false) || Collecti
 
 enum _Filter { all, missing, check, have }
 
-enum _Leak { all, leaked, unleaked }
+
 
 class EraCollectionScreen extends ConsumerStatefulWidget {
   final CollectionEra era;
@@ -580,7 +581,8 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
   List<CollectionEntry>? _list;
   bool _loading = true, _offline = false;
   _Filter _filter = _Filter.all;
-  _Leak _leak = _Leak.all;
+  // Both ticked = every song; untick one to hide those.
+  bool _showLeaked = true, _showUnleaked = true;
   bool _searching = false;
   final _q = TextEditingController();
 
@@ -772,7 +774,13 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
       leading: const Icon(Icons.play_circle_fill_rounded, color: AppColors.accent),
       title: Text(s.title),
       subtitle: Text(s.filePath.replaceFirst(RegExp(r'^/storage/emulated/0/'), ''), style: const TextStyle(fontSize: 11)),
-      trailing: TextButton(
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        IconButton(
+          tooltip: 'Open file location',
+          icon: const Icon(Icons.folder_open_rounded, size: 20),
+          onPressed: () => openSongFolder(ctx, s.filePath),
+        ),
+        TextButton(
         onPressed: () async {
           Navigator.pop(ctx);
           await Collection.setDemo(s, !demo);
@@ -783,6 +791,7 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
         },
         child: Text(demo ? 'Not a demo' : 'It\'s a demo'),
       ),
+      ]),
       onTap: () {
         Navigator.pop(ctx);
         _play(s, queue);
@@ -805,8 +814,10 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
       if (_filter == _Filter.missing && (owned || maybe)) continue;
       if (_filter == _Filter.check && !maybe) continue;
       if (_filter == _Filter.have && !owned) continue;
-      if (_leak == _Leak.leaked && e.status != 'leaked') continue;
-      if (_leak == _Leak.unleaked && e.status == 'leaked') continue;
+      // One box only: just those songs (the album's released songs hide).
+      if (!(_showLeaked && _showUnleaked) && !e.unreleased) continue;
+      if (e.unreleased && e.status == 'leaked' && !_showLeaked) continue;
+      if (e.unreleased && e.status != 'leaked' && !_showUnleaked) continue;
       if (_q.text.trim().isNotEmpty) {
         final hay = '${e.title} ${e.version ?? ''} ${e.feat ?? ''} ${e.demo ?? ''}'.toLowerCase();
         if (!_q.text.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).every(hay.contains)) continue;
@@ -898,22 +909,24 @@ class _EraCollectionScreenState extends ConsumerState<EraCollectionScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
                   child: Row(children: [
-                    for (final l in _Leak.values)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: ChoiceChip(
-                          label: Text(switch (l) {
-                            _Leak.all => 'Leaked or not',
-                            _Leak.leaked => 'Leaked',
-                            _Leak.unleaked => 'Not leaked',
-                          }),
-                          selected: _leak == l,
-                          onSelected: (_) => setState(() => _leak = l),
-                          visualDensity: VisualDensity.compact,
-                          showCheckmark: false,
-                          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                        ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: FilterChip(
+                        label: Text('Leaked (${list.where((e) => e.status == 'leaked').length})'),
+                        selected: _showLeaked,
+                        onSelected: (v) => setState(() => _showLeaked = v),
+                        visualDensity: VisualDensity.compact,
                       ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: FilterChip(
+                        label: Text('Not leaked (${list.where((e) => e.unreleased && e.status != 'leaked').length})'),
+                        selected: _showUnleaked,
+                        onSelected: (v) => setState(() => _showUnleaked = v),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
                   ]),
                 ),
               if (_offline && !_loading)

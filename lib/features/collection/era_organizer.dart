@@ -25,12 +25,12 @@ class OrganizeMove {
   final String? album;
   final String reason;
   final OrganizeKind kind;
-  /// New file name (no extension) and title, for [OrganizeKind.rename].
-  final String? newName, newTitle;
+  /// New file name (no extension), title and version, for [OrganizeKind.rename].
+  final String? newName, newTitle, newVersion;
   /// Not sure enough to do it unasked: listed unticked.
   final bool suggestion;
   const OrganizeMove(this.song, this.toFolder, this.album, this.reason,
-      {this.kind = OrganizeKind.era, this.newName, this.newTitle, this.suggestion = false});
+      {this.kind = OrganizeKind.era, this.newName, this.newTitle, this.newVersion, this.suggestion = false});
   bool get instrumental => kind == OrganizeKind.instrumental;
 }
 
@@ -106,29 +106,38 @@ class EraOrganizer {
     }
     final moves = <OrganizeMove>[];
     final after = <String, OrganizeMove>{}; // song path → its move
+    await Tracker.load();
     for (final s in all) {
       if (isLocked(s)) continue;
       final parts = s.filePath.split('/');
       if (parts.length < 3) continue;
       final here = eraOfFolder(parts[parts.length - 2]);
       if (here == null) continue; // only files already sorted by era
-      final eras = erasOf[s.filePath];
-      // No info, or more than one era: it stays as it is.
-      if (eras == null || eras.length != 1) continue;
-      final to = eras.single;
+      final bp = erasOf[s.filePath];
+      final bpEra = bp != null && bp.length == 1 ? bp.single : null;
+      // The tracker's era, when it knows the file for sure.
+      final tr = Tracker.forFile(s);
+      final trSong = tr != null && tr.sure ? tr.song : null;
+      final trEra = trSong == null ? null : collectionEraOf(trSong.era);
+      final pick = decideEra(bpEra, trEra, trSong?.recorded);
+      if (pick == null) continue; // no info: it stays as it is
+      final to = pick.era;
+      final why = [
+        if (bpEra != null) 'Bieberpedia: ${bpEra.name} era',
+        if (trEra != null) 'Tracker: ${trEra.name} era${trSong?.recorded == null ? '' : ' (recorded ${trSong!.recorded})'}',
+        if (bpEra != null && trEra != null && bpEra != trEra) '→ ${to.name}: ${pick.why}',
+      ].join(' · ');
       if (to == here) {
         // Right folder, but the album tag names another era: only the tag.
         final tagEra = eraOfFolder(s.album);
         if (tagEra != null && tagEra != here) {
-          moves.add(OrganizeMove(s, _dir(s.filePath), parts[parts.length - 2],
-              'Bieberpedia: ${to.name} era · album says "${s.album}"'));
+          moves.add(OrganizeMove(s, _dir(s.filePath), parts[parts.length - 2], '$why · album says "${s.album}"'));
         }
         continue;
       }
       final folder = folderFor(parts.sublist(0, parts.length - 2).join('/'), to);
       // The album is the folder's own name, spelled as you wrote it.
-      final m = OrganizeMove(s, folder, folder.split('/').last,
-          'Bieberpedia: ${to.name} era · now in "${parts[parts.length - 2]}"');
+      final m = OrganizeMove(s, folder, folder.split('/').last, '$why · now in "${parts[parts.length - 2]}"');
       moves.add(m);
       after[s.filePath] = m;
     }
@@ -151,6 +160,48 @@ class EraOrganizer {
     _demos(all, lists, moves, moving, after);
     await _renames(all, moves, entriesOf);
     return moves;
+  }
+
+  /// The collection era a tracker era belongs to ("Rumoured EDM Album" →
+  /// Purpose).
+  static CollectionEra? collectionEraOf(String trackerEra) {
+    for (final e in Tracker.eras.entries) {
+      if (e.value.contains(trackerEra)) return collectionEras.where((c) => c.key == e.key).firstOrNull;
+    }
+    return null;
+  }
+
+  /// The years each era's songs were recorded in.
+  static const _years = {
+    'prefame': (2000, 2008),
+    'myworld': (2009, 2010),
+    'mistletoe': (2011, 2011),
+    'believe': (2011, 2012),
+    'journals': (2013, 2013),
+    'bizzle': (2014, 2015),
+    'jbxcs': (2014, 2014),
+    'purpose': (2015, 2018),
+    'changes': (2019, 2020),
+    'justice': (2020, 2021),
+    'postjustice': (2021, 2024),
+    'swag': (2024, 2026),
+  };
+
+  /// When Bieberpedia and the tracker disagree, the recording date says
+  /// which one is right (the era whose years it falls in); without a date,
+  /// or when it fits both, the tracker is the reference.
+  static ({CollectionEra era, String why})? decideEra(CollectionEra? bp, CollectionEra? tr, String? recorded) {
+    if (bp == null && tr == null) return null;
+    if (tr == null) return (era: bp!, why: 'Bieberpedia');
+    if (bp == null || bp == tr) return (era: tr, why: 'tracker');
+    final y = int.tryParse(RegExp(r'(19|20)\d\d').firstMatch(recorded ?? '')?[0] ?? '');
+    bool fits(CollectionEra e) {
+      final r = _years[e.key];
+      return y != null && r != null && y >= r.$1 && y <= r.$2;
+    }
+    if (fits(bp) && !fits(tr)) return (era: bp, why: 'recorded in $y');
+    if (fits(tr) && !fits(bp)) return (era: tr, why: 'recorded in $y');
+    return (era: tr, why: 'the tracker');
   }
 
   /// ".../BIEBS" of a path (null outside it).
@@ -226,20 +277,26 @@ class EraOrganizer {
       // The title as Bieberpedia names it (one sure entry), else the tracker's.
       final es = entriesOf[s.filePath];
       final e = es != null && es.length == 1 ? es.single : null;
-      final title = e == null
-          ? t.tagTitle
-          : '${e.title}${e.version == null ? (t.version == null ? '' : ' [${t.version}]') : ' [${e.version!.replaceAll(RegExp(r'[\[\]]'), '')}]'}';
-      final nameOk = _alnum(base.replaceFirst(_jb, '')) == _alnum(t.fileNameFor(base));
-      if (nameOk && title == s.title) continue;
-      final name = nameOk ? base : '$keep${t.fileNameFor(base)}'.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+      // Shown while playing: Bieberpedia's title, the take in the version
+      // field ("V2"); a version like "Demo" you set yourself is kept.
+      final title = e?.title ?? t.cleanTitle;
+      final v = (e?.version ?? t.version)?.replaceAll(RegExp(r'[\[\]]'), '').trim();
+      final version = v == null || v.isEmpty ? s.version : v;
+      // On disk: the original file name the tracker gives, else its title.
+      final want = t.og != null ? t.og! : '$keep${t.fileNameFor(base)}';
+      final nameOk = _alnum(base) == _alnum(want) || (t.og == null && _alnum(base.replaceFirst(_jb, '')) == _alnum(t.fileNameFor(base)));
+      if (nameOk && title == s.title && version == s.version) continue;
+      final name = nameOk ? base : want.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
       final folder = planned[s.filePath]?.toFolder ?? _dir(s.filePath);
       final key = '$folder/${name.toLowerCase()}';
       if (!taken.add(key) || (!nameOk && File('$folder/$name${fileExtension(s.filePath)}').existsSync())) continue;
       final sameEra = (Tracker.eras[era.key] ?? const []).contains(t.era);
       moves.add(OrganizeMove(s, _dir(s.filePath), null,
           '${nameOk ? 'Title' : 'Tracker'}: ${t.title}${t.length == null ? '' : ' · ${t.length}'} (${t.era})${r.sure && sameEra ? '' : ' · check it'}'
-          '${title == s.title ? '' : '\nTitle → $title${e == null ? '' : ' (Bieberpedia)'}'}',
-          kind: OrganizeKind.rename, newName: name, newTitle: title, suggestion: !(r.sure && sameEra)));
+          '${t.og != null && !nameOk ? '\nOriginal file name (tracker)' : ''}'
+          '${title == s.title ? '' : '\nTitle → $title${e == null ? '' : ' (Bieberpedia)'}'}'
+          '${version == s.version ? '' : '\nVersion → $version'}',
+          kind: OrganizeKind.rename, newName: name, newTitle: title, newVersion: version, suggestion: !(r.sure && sameEra)));
     }
   }
 
@@ -299,15 +356,17 @@ class EraOrganizer {
   static final renamed = SongStore('renamed_files', // new path → {name, title}
       mirror: '/storage/emulated/0/ASIZ/1_emotion/1 emotion/BIEBS/renamed_files.json');
 
-  static Future<Song> rename(WidgetRef ref, Song s, String name, String title) async {
+  static Future<Song> rename(WidgetRef ref, Song s, String name, String title, [String? version]) async {
     await renamed.load();
     // A second rename keeps the very first name (read before the file
     // moves: its entry follows the file).
-    final first = Map<String, dynamic>.from(renamed[s.filePath] as Map? ?? {'name': fileBaseName(s.filePath), 'title': s.title});
+    final first = Map<String, dynamic>.from(
+        renamed[s.filePath] as Map? ?? {'name': fileBaseName(s.filePath), 'title': s.title, 'version': s.version});
     var out = s;
-    if (title != s.title) {
-      await saveSongEdits(ref, out, out.copyWith(title: title));
-      out = out.copyWith(title: title);
+    if (title != s.title || (version != null && version != s.version)) {
+      final edited = out.copyWith(title: title, version: version ?? s.version);
+      await saveSongEdits(ref, out, edited);
+      out = edited;
     }
     out = await renameSongFile(ref, out, name);
     await renamed.put(out.filePath, first);
@@ -319,9 +378,12 @@ class EraOrganizer {
     final m = renamed[s.filePath] as Map?;
     if (m == null) return;
     var out = s;
-    if (m['title'] is String && m['title'] != s.title) {
-      await saveSongEdits(ref, out, out.copyWith(title: m['title'] as String));
-      out = out.copyWith(title: m['title'] as String);
+    final title = m['title'] is String ? m['title'] as String : s.title;
+    final version = m['version'] is String ? m['version'] as String : s.version;
+    if (title != s.title || version != s.version) {
+      final edited = out.copyWith(title: title, version: version);
+      await saveSongEdits(ref, out, edited);
+      out = edited;
     }
     await renamed.put(s.filePath, null);
     await renameSongFile(ref, out, m['name'] as String);
@@ -443,7 +505,7 @@ class _EraOrganizerScreenState extends ConsumerState<EraOrganizerScreen> {
               s = s.copyWith(album: m.album);
             }
             if (m.kind == OrganizeKind.rename) {
-              s = await EraOrganizer.rename(ref, s, m.newName!, m.newTitle!);
+              s = await EraOrganizer.rename(ref, s, m.newName!, m.newTitle!, m.newVersion);
             }
             if (m.toFolder != s.filePath.substring(0, s.filePath.lastIndexOf('/'))) {
               await Directory(m.toFolder).create(recursive: true);

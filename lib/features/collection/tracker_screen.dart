@@ -1,3 +1,4 @@
+import '../../shared_widgets/song_file_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -42,6 +43,7 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _q.dispose();
     super.dispose();
   }
@@ -117,6 +119,11 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   leading: const Icon(Icons.play_circle_fill_rounded, color: AppColors.accent),
+                  trailing: IconButton(
+                    tooltip: 'Open file location',
+                    icon: const Icon(Icons.folder_open_rounded, size: 20),
+                    onPressed: () => openSongFolder(ctx, s.filePath),
+                  ),
                   title: Text(s.title),
                   subtitle: Text(
                       '${s.filePath.replaceFirst(RegExp(r'^/storage/emulated/0/'), '')}\n'
@@ -242,6 +249,128 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
     await _load();
   }
 
+  // Every row is the same height, so the era rail can jump exactly.
+  static const _row = 64.0;
+  final _scroll = ScrollController();
+  String? _railEra;
+
+  Widget _list(Map<String, List<TrackerSong>> eras) {
+    final items = <Object>[]; // era name (header) or song
+    final at = <String, int>{};
+    for (final e in eras.entries) {
+      at[e.key] = items.length;
+      items.add(e.key);
+      items.addAll(e.value);
+    }
+    void jump(String era) {
+      final i = at[era];
+      if (i == null || !_scroll.hasClients) return;
+      _scroll.jumpTo((i * _row).clamp(0, _scroll.position.maxScrollExtent));
+      if (_railEra != era) setState(() => _railEra = era);
+    }
+
+    return Stack(children: [
+      ListView.builder(
+        controller: _scroll,
+        itemExtent: _row,
+        padding: const EdgeInsets.only(right: 40, bottom: 24),
+        itemCount: items.length,
+        itemBuilder: (_, i) {
+          final it = items[i];
+          if (it is String) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 26, 16, 0),
+              child: Text('${it.toUpperCase()} · ${eras[it]!.length}',
+                  style: const TextStyle(color: AppColors.accent, letterSpacing: 1.2, fontSize: 12, fontWeight: FontWeight.w700)),
+            );
+          }
+          return _tile(it as TrackerSong);
+        },
+      ),
+      if (eras.length > 1)
+        Positioned(
+          right: 0,
+          top: 0,
+          bottom: 0,
+          width: 40,
+          child: LayoutBuilder(builder: (_, box) {
+            final names = eras.keys.toList();
+            String pick(double y) => names[(y / box.maxHeight * names.length).floor().clamp(0, names.length - 1)];
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (d) => jump(pick(d.localPosition.dy)),
+              onVerticalDragUpdate: (d) => jump(pick(d.localPosition.dy)),
+              onVerticalDragEnd: (_) => setState(() => _railEra = null),
+              onTapUp: (_) => Future.delayed(const Duration(milliseconds: 600), () {
+                if (mounted) setState(() => _railEra = null);
+              }),
+              child: Column(children: [
+                for (final n in names)
+                  Expanded(
+                    child: Center(
+                      child: Text(_short(n),
+                          style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: _railEra == n ? AppColors.accent : Colors.white54)),
+                    ),
+                  ),
+              ]),
+            );
+          }),
+        ),
+      // The era you are on, big, while you slide.
+      if (_railEra != null)
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(14)),
+            child: Text(_railEra!, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+          ),
+        ),
+    ]);
+  }
+
+  /// "Before My World" → "BMW", "Post-Justice" → "PJ", "Swag" → "SWA".
+  static String _short(String era) {
+    final words = era.replaceAll('-', ' ').split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    // A word in capitals is the name ("Rumoured EDM Album" → EDM).
+    final caps = words.where((w) => w.length > 1 && w == w.toUpperCase() && RegExp(r'[A-Z]').hasMatch(w));
+    if (caps.isNotEmpty && words.length > 1 && caps.length < words.length) return caps.first;
+    if (words.length == 1) return words.single.substring(0, words.single.length.clamp(0, 3)).toUpperCase();
+    return words.map((w) => RegExp(r'^\d').hasMatch(w) ? w : w[0]).join().toUpperCase();
+  }
+
+  Widget _tile(TrackerSong t) {
+    final h = _have(t);
+    final maybe = h == null && _maybe.containsKey(t.id);
+    return ListTile(
+      dense: true,
+      leading: Icon(
+          h == true
+              ? Icons.check_circle_rounded
+              : h == false
+                  ? Icons.remove_circle_outline_rounded
+                  : maybe
+                      ? Icons.help_outline_rounded
+                      : Icons.radio_button_unchecked_rounded,
+          color: h == true ? AppColors.accent : Colors.white38),
+      title: Text('${t.star ? '★ ' : ''}${t.title}', maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+          [
+            if (t.length != null) t.length!,
+            t.isLeaked ? 'leaked ${t.leaked}' : 'not leaked',
+            if (_marks[t.id] == 1) 'marked by you'
+            else if (_marks[t.id] == 0) 'marked: don\'t have'
+            else if (_sure[t.id] != null) '${_sure[t.id]!.length} file${_sure[t.id]!.length == 1 ? '' : 's'}'
+            else if (maybe) 'maybe: ${_maybe[t.id]!.first.title}',
+          ].join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis),
+      onTap: () => _details(t),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final all = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
@@ -289,11 +418,10 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
       bottomNavigationBar: const SafeArea(top: false, child: MiniPlayer()),
       body: songs == null
           ? const Center(child: CircularProgressIndicator(color: AppColors.accent))
-          : CustomScrollView(slivers: [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          : Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('You have $have of $total · ${total == 0 ? 0 : (have * 100 / total).round()}%',
                         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
                     // Leaks are what you can get: tap for the ones you're missing.
@@ -334,51 +462,8 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
                         ),
                     ]),
                   ]),
-                ),
               ),
-              for (final e in eras.entries) ...[
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 4),
-                    child: Text('${e.key.toUpperCase()} · ${e.value.length}',
-                        style: const TextStyle(color: AppColors.accent, letterSpacing: 1.2, fontSize: 12, fontWeight: FontWeight.w700)),
-                  ),
-                ),
-                SliverList.builder(
-                  itemCount: e.value.length,
-                  itemBuilder: (_, i) {
-                    final t = e.value[i];
-                    final h = _have(t);
-                    final maybe = h == null && _maybe.containsKey(t.id);
-                    return ListTile(
-                      dense: true,
-                      leading: Icon(
-                          h == true
-                              ? Icons.check_circle_rounded
-                              : h == false
-                                  ? Icons.remove_circle_outline_rounded
-                                  : maybe
-                                      ? Icons.help_outline_rounded
-                                      : Icons.radio_button_unchecked_rounded,
-                          color: h == true ? AppColors.accent : Colors.white38),
-                      title: Text('${t.star ? '★ ' : ''}${t.title}', maxLines: 2, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(
-                          [
-                            if (t.length != null) t.length!,
-                            t.isLeaked ? 'leaked ${t.leaked}' : 'not leaked',
-                            if (_marks[t.id] == 1) 'marked by you'
-                            else if (_marks[t.id] == 0) 'marked: don\'t have'
-                            else if (_sure[t.id] != null) '${_sure[t.id]!.length} file${_sure[t.id]!.length == 1 ? '' : 's'}'
-                            else if (maybe) 'maybe: ${_maybe[t.id]!.first.title}',
-                          ].join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis),
-                      onTap: () => _details(t),
-                    );
-                  },
-                ),
-              ],
-              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              Expanded(child: _list(eras)),
             ]),
     );
   }
