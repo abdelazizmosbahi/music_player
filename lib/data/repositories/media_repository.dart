@@ -1,3 +1,7 @@
+import '../../services/song_store.dart';
+import 'dart:io';
+import 'dart:convert';
+import '../../services/native_bridge.dart';
 import 'dart:async';
 import 'package:sqflite/sqflite.dart';
 import '../datasources/database_helper.dart';
@@ -30,7 +34,7 @@ class MediaRepository {
 
     final db = await _db.database;
     final existingRows = await db.query('songs',
-        columns: ['id', 'userEdited', 'filePath', 'durationMs', 'title', 'artist', 'album', 'genre']);
+        columns: ['id', 'userEdited', 'filePath', 'durationMs', 'title', 'artist', 'album', 'genre', 'isFavorite', 'playCount']);
     final byId = {for (final r in existingRows) r['id'] as String: r};
     final existingIds = existingRows.map((r) => r['id'] as String).toSet();
     final editedIds = existingRows
@@ -38,6 +42,43 @@ class MediaRepository {
         .map((r) => r['id'] as String)
         .toSet();
     final deviceIds = deviceSongs.map((s) => s.id).toSet();
+
+    // Android's index has no "version" field: for new Justin Bieber / BIEBS
+    // files read it from the file (TIT3/subtitle), once, so "V1"/"V2" set
+    // on a computer is known as soon as the files are on the phone.
+    final versionOf = <String, String>{};
+    final toRead = [
+      for (final s in deviceSongs)
+        if (!existingIds.contains(s.id) &&
+            s.version.isEmpty &&
+            !s.filePath.toLowerCase().endsWith('.wav') &&
+            (s.filePath.toLowerCase().contains('/biebs/') || s.artist.toLowerCase().contains('bieber')))
+          s.filePath,
+    ];
+    if (toRead.isNotEmpty) {
+      try {
+        final tags = await NativeBridge.readTags(toRead);
+        for (final e in tags.entries) {
+          final v = e.value['version'];
+          if (v is String && v.trim().isNotEmpty) versionOf[e.key] = v.trim();
+        }
+      } catch (_) {}
+    }
+
+    // Files tidied on a computer and put back (BIEBS/moved_files.json: old
+    // path → new path): favorites, plays, playlists and history follow
+    // them to their new place instead of being lost with the old id.
+    final moved = await _movedFiles();
+    final rowByPath = {for (final r in existingRows) r['filePath'] as String: r};
+    final follow = <String, Map<String, Object?>>{}; // new id → old row
+    if (moved.isNotEmpty) {
+      for (final s in deviceSongs) {
+        if (existingIds.contains(s.id)) continue;
+        final old = moved[s.filePath];
+        final row = old == null ? null : rowByPath[old];
+        if (row != null && !deviceIds.contains(row['id'])) follow[s.id] = row;
+      }
+    }
 
     final batch = db.batch();
     var changes = 0;
@@ -73,7 +114,19 @@ class MediaRepository {
           whereArgs: [s.id],
         );
       } else {
-        batch.insert('songs', s.toMap(), conflictAlgorithm: ConflictAlgorithm.ignore);
+        final v = versionOf[s.filePath];
+        final old = follow[s.id];
+        final map = (v == null ? s : s.copyWith(version: v)).toMap();
+        if (old != null) {
+          map['isFavorite'] = old['isFavorite'];
+          map['playCount'] = old['playCount'];
+        }
+        batch.insert('songs', map, conflictAlgorithm: ConflictAlgorithm.ignore);
+        if (old != null) {
+          final oldId = old['id'] as String;
+          batch.rawUpdate('UPDATE OR IGNORE playlist_songs SET songId = ? WHERE songId = ?', [s.id, oldId]);
+          batch.rawUpdate('UPDATE OR IGNORE playback_history SET songId = ? WHERE songId = ?', [s.id, oldId]);
+        }
         changes++;
       }
     }
@@ -82,9 +135,27 @@ class MediaRepository {
       changes++;
     }
     if (changes > 0) await batch.commit(noResult: true);
+    // Path-keyed notes (instrumental links, versions, locks…) follow too.
+    for (final e in follow.entries) {
+      final newPath = deviceSongs.firstWhere((s) => s.id == e.key).filePath;
+      await SongStore.renamePath(e.value['filePath'] as String, newPath);
+    }
     lastScanChanges = changes;
 
     return deviceSongs;
+  }
+
+  /// BIEBS/moved_files.json written when BIEBS was tidied on a computer:
+  /// new path → old path.
+  static Future<Map<String, String>> _movedFiles() async {
+    try {
+      final f = File('/storage/emulated/0/ASIZ/1_emotion/1 emotion/BIEBS/moved_files.json');
+      if (!f.existsSync()) return const {};
+      final m = jsonDecode(await f.readAsString()) as Map;
+      return {for (final e in m.entries) e.value as String: e.key as String};
+    } catch (_) {
+      return const {};
+    }
   }
 
   /// Returns all cached songs from the database.

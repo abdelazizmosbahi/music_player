@@ -348,7 +348,7 @@ class Collection {
   static bool autoDemo(Song s) {
     final parts = s.filePath.split('/');
     final folder = parts.length > 1 ? parts[parts.length - 2] : '';
-    return _demoWord.hasMatch('${s.title} ${parts.last} $folder');
+    return _demoWord.hasMatch('${s.title} ${s.version} ${parts.last} $folder');
   }
 
   /// Say a file is (or isn't) a demo.
@@ -376,7 +376,9 @@ class Collection {
     for (final s in all) {
       // Instrumentals aren't the song (you can still locate one by hand).
       if (!BieberpediaSource.isBieberSong(s) || Instrumentals.isInstrumental(s)) continue;
-      final k = TitleKey.of(BieberpediaSource.cleanTitle(s));
+      // The version field counts as much as "[V2]" in the title.
+      final v = RegExp(r'^v?\d{1,2}$', caseSensitive: false).hasMatch(s.version.trim()) ? s.version.trim() : null;
+      final k = TitleKey.of(BieberpediaSource.cleanTitle(s), version: v);
       if (k.base.isEmpty) continue;
       (full[k.full] ??= []).add((s, k));
       (base[k.base] ??= []).add((s, k));

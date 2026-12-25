@@ -54,6 +54,14 @@ class SongStore {
 
   Future<File> _file() async => File('${(await dir()).path}/$name.json');
 
+  /// Tests and tools: use [data] as this store, with nothing read or saved.
+  @visibleForTesting
+  void debugUse(Map<String, dynamic> data) {
+    _data = Map<String, dynamic>.from(data);
+    _loaded = true;
+    _loading = Future.value();
+  }
+
   Future<void> load() => _loading ??= () async {
         var restored = false;
         try {
