@@ -14,6 +14,8 @@ void main() {
       File('${g.path}/$n').writeAsStringSync('x');
     }
     expect(Stems.list(g.path).map((s) => s.label), ['Bass', 'Piano guitar', 'Vocals']);
+    expect([for (final n in ['JBLeadVocals1', 'OhhhsEffects', 'KeyPads', 'Hi-Hat', 'A24']) Stems.label(n)],
+        ['JB lead vocals 1', 'Ohhhs effects', 'Key pads', 'Hi hat', 'A 24']);
     final groups = {for (final n in ['JBLeadVocals1', 'SynthLead', 'Hi-Hat', 'KickDrum', 'OhhhsEffects', 'Bass', 'KeyPads', 'Pluck', 'Woosh', 'Tambourine', 'home guitar 2', 'Backingvocals']) n: Stem.groupOf(n)};
     expect(groups, {
       'JBLeadVocals1': 'Vocals', 'SynthLead': 'Keys & synths', 'Hi-Hat': 'Drums', 'KickDrum': 'Drums',

@@ -52,6 +52,7 @@ dependencies:
   ffmpeg_kit_flutter_new_audio: ^4.0.0
   youtube_player_iframe: 6.0.2
   url_launcher: ^6.3.3
+  flutter_soloud: ^5.6.1
 
 dev_dependencies:
   flutter_test:

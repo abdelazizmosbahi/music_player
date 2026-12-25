@@ -1,13 +1,11 @@
-import 'package:path_provider/path_provider.dart';
-import 'package:ffmpeg_kit_flutter_new_audio/return_code.dart';
-import 'package:ffmpeg_kit_flutter_new_audio/ffmpeg_kit.dart';
+import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:just_audio/just_audio.dart';
+import 'package:flutter_soloud/flutter_soloud.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../data/models/song.dart';
@@ -37,16 +35,29 @@ class Stem {
 
   IconData get icon {
     final l = label.toLowerCase();
-    if (l.contains('back')) return Icons.groups_rounded;
-    if (l.contains('vocal') || l.contains('voice')) return Icons.mic_rounded;
-    if (l.contains('drum') || l.contains('perc')) return Icons.album_rounded;
-    if (l.contains('bass')) return Icons.speaker_rounded;
-    if (l.contains('piano') || l.contains('key')) return Icons.piano_rounded;
-    if (l.contains('guitar') || l.contains('acoustic')) return Icons.music_note_rounded;
     if (l.contains('synth')) return Icons.waves_rounded;
-    if (l.contains('fx') || l.contains('extra')) return Icons.auto_awesome_rounded;
-    return Icons.graphic_eq_rounded;
+    if (l.contains('noise') || l.contains('woosh') || l.contains('whoosh')) return Icons.air_rounded;
+    return switch (groupOf(label)) {
+      'Vocals' => Icons.mic_rounded,
+      'Backing vocals' => Icons.groups_rounded,
+      'Drums' => Icons.album_rounded,
+      'Bass' => Icons.speaker_rounded,
+      'Keys & synths' => Icons.piano_rounded,
+      'Guitar' => Icons.music_note_rounded,
+      _ => Icons.auto_awesome_rounded,
+    };
   }
+
+  /// Each kind of part its own colour on the ring.
+  Color get color => switch (groupOf(label)) {
+        'Vocals' => const Color(0xFF1ED760),
+        'Backing vocals' => const Color(0xFF9BE89F),
+        'Drums' => const Color(0xFFFFA24C),
+        'Bass' => const Color(0xFF5AA9FF),
+        'Keys & synths' => const Color(0xFFC08BFF),
+        'Guitar' => const Color(0xFFFFD45C),
+        _ => const Color(0xFF4FD8D0),
+      };
 
   bool get isVocal => label.toLowerCase().contains('vocal');
 }
@@ -126,11 +137,18 @@ class Stems {
     return cut < 0 ? '' : p.substring(0, cut + 1);
   }
 
-  /// "backingvocals2" → "Backing vocals 2".
+  /// "backingvocals2" → "Backing vocals 2", "JBLeadVocals1" → "JB lead vocals 1".
   static String label(String raw) {
+    // Words joined in capitals: split them, keep "JB" as it is.
+    raw = raw
+        .replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (m) => '${m[1]} ${m[2]}')
+        .replaceAllMapped(RegExp(r'([A-Z]+)([A-Z][a-z])'), (m) => '${m[1]} ${m[2]}')
+        .replaceAllMapped(RegExp(r'([A-Za-z])(\d)'), (m) => '${m[1]} ${m[2]}');
+    final keepCaps = {for (final w in raw.split(RegExp(r'[\s_\-]+'))) if (w.length > 1 && w.length <= 3 && w == w.toUpperCase() && RegExp(r'[A-Z]').hasMatch(w)) w.toLowerCase(): w};
     var s = raw.toLowerCase().replaceAll(RegExp(r'[_\-]+'), ' ').trim();
     s = s.replaceAllMapped(RegExp(r'(backing|synth|lead)(vocals?|bass)'), (m) => '${m[1]} ${m[2]}');
     s = s.replaceAllMapped(RegExp(r'([a-z])(\d+)$'), (m) => '${m[1]} ${m[2]}');
+    s = s.split(' ').map((w) => keepCaps[w] ?? w).join(' ');
     return s.isEmpty ? raw : s[0].toUpperCase() + s.substring(1);
   }
 }
@@ -182,16 +200,30 @@ class StemsScreen extends StatefulWidget {
   State<StemsScreen> createState() => _StemsScreenState();
 }
 
+/// Every part plays in one audio engine (SoLoud), streamed from the files
+/// and started together in the same instant: no drift to correct, no
+/// pile of players fighting each other (24 parts stuttered that way).
 class _StemsScreenState extends State<StemsScreen> {
-  List<Stem> _stems = const [];
-  List<AudioPlayer> _players = const [];
-  List<bool> _on = const [];
-  String? _preparing;
+  final _sl = SoLoud.instance;
+  late final List<Stem> _stems = _ordered(Stems.list(widget.dir));
+  late final List<bool> _on = [for (final _ in _stems) true];
+  final _sources = <AudioSource>[];
+  final _voices = <SoundHandle>[];
+  SoundHandle? _group;
   int? _solo;
   bool _ready = false, _playing = false;
   String? _error;
   Duration _pos = Duration.zero, _len = Duration.zero;
   Timer? _tick;
+
+  /// Parts of a kind side by side (vocals, drums, bass…).
+  static List<Stem> _ordered(List<Stem> all) {
+    const order = ['Vocals', 'Backing vocals', 'Drums', 'Bass', 'Keys & synths', 'Guitar', 'FX'];
+    return [...all]..sort((a, b) {
+        final g = order.indexOf(Stem.groupOf(a.label)) - order.indexOf(Stem.groupOf(b.label));
+        return g != 0 ? g : a.label.compareTo(b.label);
+      });
+  }
 
   @override
   void initState() {
@@ -199,119 +231,87 @@ class _StemsScreenState extends State<StemsScreen> {
     _load();
   }
 
-  /// Many parts (I'll Show You has 24) are too many to play at once and
-  /// to tap: they are mixed into a few groups, once, and kept in the cache.
-  static const _maxParts = 6;
-
-  Future<List<Stem>> _groups(List<Stem> all) async {
-    if (all.length <= _maxParts) return all;
-    final by = <String, List<Stem>>{};
-    for (final s in all) {
-      (by[Stem.groupOf(s.label)] ??= []).add(s);
-    }
-    const order = ['Vocals', 'Backing vocals', 'Drums', 'Bass', 'Keys & synths', 'Guitar', 'FX'];
-    final dir = Directory('${(await getApplicationCacheDirectory()).path}/stems_mix/${widget.dir.hashCode.toUnsigned(32)}');
-    await dir.create(recursive: true);
-    final out = <Stem>[];
-    var n = 0;
-    for (final g in order.where(by.containsKey)) {
-      final parts = by[g]!;
-      if (parts.length == 1) {
-        out.add(Stem(parts.single.path, g, [parts.single.label]));
-        continue;
-      }
-      // FLAC at the fastest level: no lossy encode, so mixing is quick.
-      final file = File('${dir.path}/${g.replaceAll(RegExp(r'[^A-Za-z]'), '')}.flac');
-      if (mounted) setState(() => _preparing = 'Mixing ${g.toLowerCase()} (${++n})…');
-      if (!file.existsSync()) {
-        final tmp = File('${file.path}.tmp.flac');
-        final s = await FFmpegKit.executeWithArguments([
-          '-y',
-          for (final p in parts) ...['-i', p.path],
-          '-filter_complex', 'amix=inputs=${parts.length}:normalize=0:duration=longest',
-          '-c:a', 'flac', '-compression_level', '0',
-          tmp.path,
-        ]);
-        if (!ReturnCode.isSuccess(await s.getReturnCode()) || !tmp.existsSync()) {
-          throw "Couldn't mix the ${g.toLowerCase()}";
-        }
-        await tmp.rename(file.path);
-      }
-      out.add(Stem(file.path, g, [for (final p in parts) p.label]));
-    }
-    return out;
-  }
-
   Future<void> _load() async {
     try {
-      final stems = await _groups(Stems.list(widget.dir));
-      if (!mounted) return;
-      setState(() {
-        _preparing = null;
-        _stems = stems;
-        _players = [for (final _ in stems) AudioPlayer()];
-        _on = [for (final _ in stems) true];
-      });
-      final lens = await Future.wait([
-        for (var i = 0; i < _stems.length; i++) _players[i].setFilePath(_stems[i].path, initialPosition: widget.startAt),
-      ]);
-      _len = lens.whereType<Duration>().fold(Duration.zero, (a, b) => b > a ? b : a);
+      final sw = Stopwatch()..start();
+      if (!_sl.isInitialized) await _sl.init();
+      // 16 sounds at once by default: songs have up to 24+ parts.
+      if (_sl.getMaxActiveVoiceCount() < _stems.length + 4) _sl.setMaxActiveVoiceCount(min(255, _stems.length + 8));
+      debugPrint('[Stems] init ${sw.elapsedMilliseconds}ms');
+      // Streamed from disk: opens at once, whatever the size.
+      final loaded = await Future.wait([for (final s in _stems) _sl.loadFile(s.path, mode: LoadMode.disk)]);
+      debugPrint('[Stems] loaded ${loaded.length} ${sw.elapsedMilliseconds}ms');
+      _sources.addAll(loaded);
+      for (final src in loaded) {
+        _voices.add(_sl.play(src, paused: true));
+        final l = _sl.getLength(src);
+        if (l > _len) _len = l;
+      }
+      debugPrint('[Stems] voices ${sw.elapsedMilliseconds}ms len $_len');
+      _group = _sl.createVoiceGroup();
+      _sl.addVoicesToGroup(_group!, _voices);
+      debugPrint('[Stems] group ${sw.elapsedMilliseconds}ms');
+      if (widget.startAt > Duration.zero) {
+        for (var i = 0; i < _voices.length; i++) {
+          try {
+            await _sl.seek(_voices[i], widget.startAt);
+          } catch (e) {
+            debugPrint('[Stems] seek ${_stems[i].label} valid=${_sl.getIsValidVoiceHandle(_voices[i])} len=${_sl.getLength(_sources[i])} paused=${_sl.getPause(_voices[i])}: $e');
+          }
+        }
+      }
+      debugPrint('[Stems] seek ${sw.elapsedMilliseconds}ms');
       if (!mounted) return;
       setState(() => _ready = true);
-      await _play();
-      _tick = Timer.periodic(const Duration(milliseconds: 250), (_) => _sync());
-    } catch (e) {
+      _play();
+      _tick = Timer.periodic(const Duration(milliseconds: 250), (_) => _update());
+    } catch (e, st) {
+      debugPrint('[Stems] failed: $e\n$st');
       if (mounted) setState(() => _error = '$e');
     }
   }
 
-  /// All parts start together.
-  Future<void> _play() async {
-    final at = _players.first.position;
-    await Future.wait([for (final p in _players) p.seek(at)]);
-    for (final p in _players) {
-      unawaited(p.play());
-    }
+  void _play() {
+    if (_group == null) return;
+    _sl.setPause(_group!, false); // every part in the same instant
     setState(() => _playing = true);
   }
 
-  Future<void> _pause() async {
-    await Future.wait([for (final p in _players) p.pause()]);
+  void _pause() {
+    if (_group == null) return;
+    _sl.setPause(_group!, true);
     setState(() => _playing = false);
   }
 
   Future<void> _seek(Duration d) async {
-    final wasPlaying = _playing;
-    await Future.wait([for (final p in _players) p.pause()]);
-    await Future.wait([for (final p in _players) p.seek(d)]);
+    final was = _playing;
+    if (_group != null) _sl.setPause(_group!, true);
+    await Future.wait([for (final v in _voices) _sl.seek(v, d)]);
     setState(() => _pos = d);
-    if (wasPlaying) await _play();
+    if (was) _play();
   }
 
-  int _drifts = 0;
-
-  /// Parts that drift away from the first one are put back in step.
-  void _sync() {
-    if (!mounted) return;
-    final lead = _players.first.position;
-    setState(() => _pos = lead);
-    if (!_playing) return;
-    if (_players.first.processingState == ProcessingState.completed) {
-      _pause();
+  void _update() {
+    if (!mounted || _voices.isEmpty) return;
+    final v = _voices.first;
+    if (!_sl.getIsValidVoiceHandle(v)) {
+      setState(() => _playing = false);
       return;
     }
-    if (++_drifts % 16 != 0) return; // every 4 s
-    // Only a real drift is put right: every seek while playing is heard.
-    for (final p in _players.skip(1)) {
-      if ((p.position - lead).inMilliseconds.abs() > 150) p.seek(_players.first.position);
+    final p = _sl.getPosition(v);
+    setState(() => _pos = p);
+    if (_playing && _len > Duration.zero && p >= _len - const Duration(milliseconds: 300)) {
+      _pause();
+      _seek(Duration.zero);
     }
   }
 
   bool _audible(int i) => _solo == null ? _on[i] : _solo == i;
 
   void _apply() {
-    for (var i = 0; i < _players.length; i++) {
-      _players[i].setVolume(_audible(i) ? 1 : 0);
+    for (var i = 0; i < _voices.length; i++) {
+      // A short fade: no click when a part comes in or goes out.
+      _sl.fadeVolume(_voices[i], _audible(i) ? 1 : 0, const Duration(milliseconds: 40));
     }
     setState(() {});
   }
@@ -342,9 +342,19 @@ class _StemsScreenState extends State<StemsScreen> {
   @override
   void dispose() {
     _tick?.cancel();
-    for (final p in _players) {
-      p.dispose();
-    }
+    final sl = _sl;
+    final voices = [..._voices], sources = [..._sources], group = _group;
+    () async {
+      try {
+        for (final v in voices) {
+          await sl.stop(v);
+        }
+        if (group != null) sl.destroyVoiceGroup(group);
+        for (final s in sources) {
+          await sl.disposeSource(s);
+        }
+      } catch (_) {}
+    }();
     super.dispose();
   }
 
@@ -354,32 +364,20 @@ class _StemsScreenState extends State<StemsScreen> {
   Widget build(BuildContext context) {
     final size = min(MediaQuery.of(context).size.width - 32, 380.0);
     final hasVocals = _stems.any((s) => s.isVocal) && _stems.any((s) => !s.isVocal);
+    final many = _stems.length > 8;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) Navigator.of(context).pop(_players.isEmpty ? null : _players.first.position);
+        if (!didPop) Navigator.of(context).pop(_ready ? _pos : null);
       },
       child: Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(
           backgroundColor: AppColors.background,
-          title: Text('${widget.song.title} · stems', maxLines: 1, overflow: TextOverflow.ellipsis),
+          title: Text('${widget.song.title} · ${_stems.length} stems', maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
         body: _error != null
             ? Center(child: Text("Couldn't open the stems: $_error", textAlign: TextAlign.center))
-            : _preparing != null || (!_ready && _stems.isEmpty)
-            ? Center(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const CircularProgressIndicator(color: AppColors.accent),
-                  const SizedBox(height: 12),
-                  Text(_preparing ?? 'Opening the stems…'),
-                  if (_preparing != null)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 6),
-                      child: Text('Only the first time', style: TextStyle(color: Colors.white54, fontSize: 12)),
-                    ),
-                ]),
-              )
             : _stems.isEmpty
             ? const Center(child: Text('No audio files in this stems folder'))
             : ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
@@ -395,7 +393,11 @@ class _StemsScreenState extends State<StemsScreen> {
                       center: GestureDetector(
                         onTap: !_ready ? null : (_playing ? _pause : _play),
                         child: Stack(alignment: Alignment.center, children: [
-                          AlbumArtPlaceholder(size: size * 0.46, title: widget.song.title, songId: int.tryParse(widget.song.id), borderRadius: BorderRadius.circular(size)),
+                          AlbumArtPlaceholder(
+                              size: size * (many ? 0.40 : 0.46),
+                              title: widget.song.title,
+                              songId: int.tryParse(widget.song.id),
+                              borderRadius: BorderRadius.circular(size)),
                           Container(
                             width: 64,
                             height: 64,
@@ -412,16 +414,7 @@ class _StemsScreenState extends State<StemsScreen> {
                 const SizedBox(height: 8),
                 const Text('Tap a part to mute it · hold to hear it alone',
                     textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 12)),
-                // Grouped: what each slice holds.
-                if (_stems.any((s) => s.parts.length > 1))
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
-                    child: Text(
-                        [for (final s in _stems) if (s.parts.length > 1) '${s.label}: ${s.parts.join(', ')}'].join('\n'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white38, fontSize: 11, height: 1.4)),
-                  ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 Slider(
                   value: _pos.inMilliseconds.clamp(0, max(1, _len.inMilliseconds)).toDouble(),
                   max: max(1, _len.inMilliseconds).toDouble(),
@@ -435,7 +428,7 @@ class _StemsScreenState extends State<StemsScreen> {
                     Text(_t(_len), style: const TextStyle(color: Colors.white60)),
                   ]),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
                   ActionChip(
                     avatar: const Icon(Icons.all_inclusive_rounded, size: 18),
@@ -451,11 +444,33 @@ class _StemsScreenState extends State<StemsScreen> {
                     ActionChip(avatar: const Icon(Icons.mic_rounded, size: 18), label: const Text('Vocals only'), onPressed: () => _preset(true)),
                   ],
                 ]),
+                // Many parts: every one by its full name too.
+                if (many) ...[
+                  const SizedBox(height: 16),
+                  Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
+                    for (var i = 0; i < _stems.length; i++)
+                      GestureDetector(
+                        onLongPress: () => _soloIt(i),
+                        child: FilterChip(
+                          avatar: Icon(_stems[i].icon, size: 16),
+                          label: Text(_stems[i].label),
+                          selected: _audible(i),
+                          showCheckmark: false,
+                          selectedColor: _solo == i ? Colors.white : _stems[i].color.withValues(alpha: 0.35),
+                          onSelected: (_) => _toggle(i),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                  ]),
+                ],
               ]),
       ),
     );
   }
 }
+
+/// Where the ring starts (a thicker ring when there are many parts).
+double _inner(int n) => n > 8 ? 0.44 : 0.5;
 
 /// The song as a ring: one slice per part, lit when you hear it.
 class _StemRing extends StatelessWidget {
@@ -470,7 +485,7 @@ class _StemRing extends StatelessWidget {
     final c = size.center(Offset.zero);
     final v = p - c;
     final r = v.distance, outer = size.width / 2;
-    if (r < outer * 0.5 || r > outer) return null;
+    if (r < outer * _inner(stems.length) || r > outer) return null;
     // Slice 0 starts at the top, going clockwise.
     var a = atan2(v.dy, v.dx) + pi / 2;
     if (a < 0) a += 2 * pi;
@@ -482,7 +497,13 @@ class _StemRing extends StatelessWidget {
     return LayoutBuilder(builder: (context, box) {
       final size = Size(box.maxWidth, box.maxHeight);
       final outer = size.width / 2;
-      final sweep = 2 * pi / stems.length;
+      final n = stems.length;
+      final sweep = 2 * pi / n;
+      // Smaller as there are more parts; past 12, icons only (names below).
+      final iconSize = n <= 6 ? 20.0 : n <= 12 ? 16.0 : 13.0;
+      final fontSize = n <= 6 ? 11.0 : n <= 12 ? 9.0 : 0.0;
+      final r = outer * (1 + _inner(n)) / 2;
+      final cell = min(80.0, 2 * pi * r / n);
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapUp: (d) {
@@ -494,25 +515,25 @@ class _StemRing extends StatelessWidget {
           if (i != null) onLongPress(i);
         },
         child: Stack(children: [
-          Positioned.fill(child: CustomPaint(painter: _RingPainter(stems.length, audible, solo))),
+          Positioned.fill(child: CustomPaint(painter: _RingPainter(stems.length, audible, solo, [for (final s in stems) s.color]))),
           for (var i = 0; i < stems.length; i++)
             Builder(builder: (_) {
               final a = -pi / 2 + sweep * (i + 0.5);
-              final r = outer * 0.75;
               final on = audible(i);
               return Positioned(
-                left: outer + r * cos(a) - 40,
+                left: outer + r * cos(a) - cell / 2,
                 top: outer + r * sin(a) - 24,
-                width: 80,
+                width: cell,
                 height: 48,
                 child: IgnorePointer(
                   child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Icon(stems[i].icon, size: 20, color: on ? Colors.black : Colors.white38),
-                    Text(stems[i].label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: on ? Colors.black : Colors.white38)),
+                    Icon(stems[i].icon, size: iconSize, color: on ? Colors.black : Colors.white38),
+                    if (fontSize > 0)
+                      Text(stems[i].label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w600, color: on ? Colors.black : Colors.white38)),
                   ]),
                 ),
               );
@@ -526,16 +547,17 @@ class _StemRing extends StatelessWidget {
 
 class _RingPainter extends CustomPainter {
   final int n;
+  final List<Color> colors;
   final bool Function(int) audible;
   final int? solo;
-  _RingPainter(this.n, this.audible, this.solo);
+  _RingPainter(this.n, this.audible, this.solo, this.colors);
 
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero);
-    final outer = size.width / 2, inner = outer * 0.5;
+    final outer = size.width / 2, inner = outer * _inner(n);
     final sweep = 2 * pi / n;
-    const gap = 0.025;
+    final gap = n > 12 ? 0.012 : 0.025;
     for (var i = 0; i < n; i++) {
       final start = -pi / 2 + sweep * i + gap;
       final path = Path()
@@ -546,7 +568,7 @@ class _RingPainter extends CustomPainter {
           path,
           Paint()
             ..color = audible(i)
-                ? (solo == i ? Colors.white : AppColors.accent)
+                ? (solo == i ? Colors.white : colors[i])
                 : Colors.white.withValues(alpha: 0.08));
     }
   }
