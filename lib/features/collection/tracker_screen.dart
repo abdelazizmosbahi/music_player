@@ -11,7 +11,7 @@ import '../now_playing/now_playing_screen.dart';
 import 'collection.dart';
 import 'tracker.dart';
 
-enum _Show { all, have, missing, leakedMissing }
+enum _Show { all, leakedHave, leakedMissing, unleaked }
 
 /// The whole tracker, era by era, with what you have: files that are the
 /// song (by original name, or title, version and length) and your own
@@ -72,12 +72,23 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
   /// true = have, false = don't, null = not known.
   bool? _have(TrackerSong t) {
     final m = _marks[t.id];
-    if (m == 1) return true;
+    if (m == 1 || (m is Map && m.isNotEmpty)) return true;
     if (m == 0) return false;
     return _sure.containsKey(t.id) ? true : null;
   }
 
-  Future<void> _mark(TrackerSong t, int? v) async {
+  /// The files that are this song: the ones you picked, else the ones found.
+  List<Song> _files(TrackerSong t) {
+    final m = _marks[t.id];
+    if (m is Map) {
+      final all = ref.read(allSongsProvider).valueOrNull ?? const <Song>[];
+      return [for (final s in all) if (m.containsKey(s.filePath)) s];
+    }
+    return _sure[t.id] ?? const [];
+  }
+
+  /// [v]: 1 have, 0 don't, a map of file paths (picked by you), null automatic.
+  Future<void> _mark(TrackerSong t, Object? v) async {
     await Collection.marks.load();
     final m = _marks;
     v == null ? m.remove(t.id) : m[t.id] = v;
@@ -90,8 +101,26 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const NowPlayingScreen()));
   }
 
+  /// Pick the file(s) that are this song (when the one found is wrong).
+  Future<void> _locate(TrackerSong t) async {
+    final all = ref.read(allSongsProvider).valueOrNull ?? const <Song>[];
+    final picked = await Navigator.of(context).push<Set<String>>(MaterialPageRoute(
+      builder: (_) => LocateSongScreen(
+        entry: CollectionEntry(t.cleanTitle, t.era, version: t.version, notes: t.notes, status: t.isLeaked ? 'leaked' : 'unleaked'),
+        songs: all,
+        initial: {for (final s in _files(t)) s.filePath},
+        suggested: [..._files(t), ...?_maybe[t.id]],
+        versions: [t],
+        onPlay: (ctx, s) => _play(s, [s]),
+      ),
+    ));
+    if (picked == null) return;
+    await _mark(t, picked.isEmpty ? 0 : {for (final p in picked) p: 1});
+  }
+
   Future<void> _details(TrackerSong t) async {
-    final files = [...?_sure[t.id], ...?_maybe[t.id]];
+    final mine = _files(t);
+    final files = [...mine, ...?_maybe[t.id]?.where((s) => !mine.contains(s))];
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -104,7 +133,9 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
               TrackerVersions(versions: [t], title: t.section ?? 'Tracker'),
               const SizedBox(height: 12),
               Text(
-                  _marks[t.id] == 1
+                  _marks[t.id] is Map
+                      ? 'You have it: the file${mine.length == 1 ? '' : 's'} you picked'
+                      : _marks[t.id] == 1
                       ? 'Marked by you: you have it'
                       : _marks[t.id] == 0
                           ? 'Marked by you: you don\'t have it'
@@ -128,7 +159,7 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
                   subtitle: Text(
                       '${s.filePath.replaceFirst(RegExp(r'^/storage/emulated/0/'), '')}\n'
                       '${s.duration.inMinutes}:${(s.duration.inSeconds % 60).toString().padLeft(2, '0')}'
-                      '${(_sure[t.id] ?? const []).contains(s) ? '' : ' · maybe'}',
+                      '${mine.contains(s) ? '' : ' · maybe'}',
                       style: const TextStyle(fontSize: 11)),
                   onTap: () {
                     Navigator.pop(ctx);
@@ -137,7 +168,15 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
                 ),
               const SizedBox(height: 10),
               Wrap(spacing: 10, runSpacing: 8, children: [
-                if (_marks[t.id] != 1)
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _locate(t);
+                  },
+                  icon: const Icon(Icons.my_location_rounded, size: 18),
+                  label: Text(mine.isEmpty ? 'Locate file' : 'Change file'),
+                ),
+                if (_marks[t.id] != 1 && mine.isEmpty)
                   FilledButton.icon(
                     onPressed: () {
                       Navigator.pop(ctx);
@@ -153,7 +192,7 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
                       _mark(t, 0);
                     },
                     icon: const Icon(Icons.remove_done_rounded, size: 18),
-                    label: const Text('I don\'t have it'),
+                    label: const Text('I don\'t have it yet'),
                   ),
                 if (_marks.containsKey(t.id))
                   OutlinedButton.icon(
@@ -331,10 +370,20 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
     ]);
   }
 
+  /// "1 file · Leak updated/Justice Era": where your copy is.
+  static String _where(List<Song> files) {
+    if (files.isEmpty) return '';
+    final p = files.first.filePath.split('/');
+    final folder = p.length > 1 ? p[p.length - 2] : p.first;
+    return files.length == 1 ? 'in $folder' : '${files.length} files · $folder';
+  }
+
   /// "Before My World" → "BMW", "Post-Justice" → "PJ", "Swag" → "SWA".
   static String _short(String era) {
     final words = era.replaceAll('-', ' ').split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     // A word in capitals is the name ("Rumoured EDM Album" → EDM).
+    // All in capitals: the whole name ("JB X CS" → JBXCS).
+    if (words.length > 1 && words.every((w) => w == w.toUpperCase())) return words.join().substring(0, words.join().length.clamp(0, 5));
     final caps = words.where((w) => w.length > 1 && w == w.toUpperCase() && RegExp(r'[A-Z]').hasMatch(w));
     if (caps.isNotEmpty && words.length > 1 && caps.length < words.length) return caps.first;
     if (words.length == 1) return words.single.substring(0, words.single.length.clamp(0, 3)).toUpperCase();
@@ -360,9 +409,10 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
           [
             if (t.length != null) t.length!,
             t.isLeaked ? 'leaked ${t.leaked}' : 'not leaked',
-            if (_marks[t.id] == 1) 'marked by you'
+            if (_marks[t.id] is Map) _where(_files(t))
+            else if (_marks[t.id] == 1) 'marked by you'
             else if (_marks[t.id] == 0) 'marked: don\'t have'
-            else if (_sure[t.id] != null) '${_sure[t.id]!.length} file${_sure[t.id]!.length == 1 ? '' : 's'}'
+            else if (_sure[t.id] != null) _where(_sure[t.id]!)
             else if (maybe) 'maybe: ${_maybe[t.id]!.first.title}',
           ].join(' · '),
           maxLines: 1,
@@ -386,9 +436,9 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
         leaked++;
         if (h) leakedHave++;
       }
-      if (_show == _Show.have && !h) continue;
-      if (_show == _Show.missing && h) continue;
+      if (_show == _Show.leakedHave && !(t.isLeaked && h)) continue;
       if (_show == _Show.leakedMissing && (h || !t.isLeaked)) continue;
+      if (_show == _Show.unleaked && t.isLeaked) continue;
       if (words.isNotEmpty && !words.every('${t.title} ${t.aka.join(' ')} ${t.og ?? ''}'.toLowerCase().contains)) continue;
       (eras[t.era] ??= []).add(t);
     }
@@ -449,10 +499,10 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
                             label: Text(switch (s) {
-                              _Show.all => 'All',
-                              _Show.have => 'Have',
-                              _Show.missing => 'Missing',
-                              _Show.leakedMissing => 'Leaked, missing',
+                              _Show.all => 'All · $total',
+                              _Show.leakedHave => 'Leaked, have · $leakedHave',
+                              _Show.leakedMissing => 'Leaked, missing · ${leaked - leakedHave}',
+                              _Show.unleaked => 'Not leaked yet · ${total - leaked}',
                             }),
                             selected: _show == s,
                             onSelected: (_) => setState(() => _show = s),

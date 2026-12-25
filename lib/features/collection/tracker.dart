@@ -214,8 +214,7 @@ class Tracker {
     _byBase = {};
     _byOg = {
       for (final t in songs)
-        if (t.og != null && t.og!.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '').length > 5)
-          t.og!.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ''): t,
+        if (t.og != null && ogKey(t.og!).length > 5) ogKey(t.og!): t,
     };
     for (final t in songs) {
       for (final name in [t.title, ...t.aka]) {
@@ -243,27 +242,61 @@ class Tracker {
 
   /// The tracker song a file is, with how sure: the OG file name or the
   /// title, version and length all agree = sure.
-  static ({TrackerSong song, bool sure})? forFile(Song s) {
+  /// "Justin Bieber MOMENTS_9.24.21.mp3" → "moments92421": what an original
+  /// file name is compared by (the artist in front and the extension
+  /// don't count).
+  static String ogKey(String name) => name
+      .replaceAll(RegExp(r'\.(mp3|wav|m4a|flac|aac|ogg|aiff?)$', caseSensitive: false), '')
+      .toLowerCase()
+      .replaceFirst(RegExp(r'^justin[\s_]*bieber[\s_\-–]*'), '')
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '');
+
+  /// Words of the people credited in a title: "(FT. CHRIS BROWN)" → chris, brown.
+  static Set<String> _credits(String title) => {
+        for (final m in RegExp(r'\((?:by|ft\.?|feat\.?|with)\s+([^)]*)\)', caseSensitive: false).allMatches(title))
+          for (final w in m[1]!.toLowerCase().split(RegExp(r'[^a-z0-9]+')))
+            if (w.length > 2 && !{'and', 'the'}.contains(w)) w,
+      };
+
+  /// The tracker song a file is, with how sure, and whether its version
+  /// (V1, or the credits) was named, not guessed. Sure: the original file
+  /// name, or the version with the length, or one version alone that
+  /// long.
+  static ({TrackerSong song, bool sure, bool named})? forFile(Song s) {
     final file = s.filePath.split('/').last.replaceAll(RegExp(r'\.[^.]+$'), '');
-    String alnum(String x) => x.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
-    final og = _byOg[alnum(file)];
-    if (og != null) return (song: og, sure: true);
+    final og = _byOg[ogKey(file)];
+    if (og != null) return (song: og, sure: true, named: true);
     final hits = [..._same(s.title), ..._same(file)].toSet().toList();
     if (hits.isEmpty) return null;
     final k = TitleKey.of(s.title, version: s.version.isEmpty ? null : s.version);
     final fk = TitleKey.of(file);
     final v = k.version ?? fk.version;
-    final byVersion = v == null ? hits : hits.where((t) => TitleKey.of('x', version: t.version).version == v).toList();
-    // The file names a version the tracker doesn't have: only a guess.
-    final versionMissing = v != null && byVersion.isEmpty;
-    // Closest length decides between versions.
     int gap(TrackerSong t) => t.duration == null ? 1 << 30 : (t.duration!.inSeconds - s.duration.inSeconds).abs();
-    final pool = byVersion.isEmpty ? hits : byVersion;
-    pool.sort((a, b) => gap(a) - gap(b));
+    // Someone credited in the file and in one version only: that version
+    // ("feat. Chris Brown" is V4 even when the name says V1).
+    final said = '${s.title} ${s.artist} $file'.toLowerCase();
+    final byCredit = hits.where((t) {
+      final c = _credits(t.title);
+      return c.isNotEmpty && c.every(said.contains);
+    }).toList();
+    if (byCredit.length == 1) {
+      return (song: byCredit.single, sure: gap(byCredit.single) <= 4, named: true);
+    }
+    // A version whose credits the file doesn't mention is another take.
+    final plain = hits.where((t) => _credits(t.title).every(said.contains)).toList();
+    final pool0 = plain.isEmpty ? hits : plain;
+    final byVersion = v == null ? <TrackerSong>[] : pool0.where((t) => TitleKey.of('x', version: t.version).version == v).toList();
+    if (byVersion.isNotEmpty) {
+      byVersion.sort((a, b) => gap(a) - gap(b));
+      return (song: byVersion.first, sure: gap(byVersion.first) <= 4, named: true);
+    }
+    // No version named (or one the tracker doesn't have): the length.
+    final pool = [...pool0]..sort((a, b) => gap(a) - gap(b));
     final best = pool.first;
-    final lengthOk = gap(best) <= 3;
-    final sure = lengthOk && !versionMissing && (v != null || hits.length == 1);
-    return (song: best, sure: sure);
+    final next = pool.length > 1 ? gap(pool[1]) : 1 << 30;
+    // One version that long, the others clearly not.
+    final sure = v == null && gap(best) <= 2 && next >= 6;
+    return (song: best, sure: sure, named: false);
   }
 }
 

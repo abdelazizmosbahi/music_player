@@ -394,7 +394,7 @@ class _StemsScreenState extends State<StemsScreen> {
                         onTap: !_ready ? null : (_playing ? _pause : _play),
                         child: Stack(alignment: Alignment.center, children: [
                           AlbumArtPlaceholder(
-                              size: size * (many ? 0.40 : 0.46),
+                              size: size * 0.46,
                               title: widget.song.title,
                               songId: int.tryParse(widget.song.id),
                               borderRadius: BorderRadius.circular(size)),
@@ -469,8 +469,10 @@ class _StemsScreenState extends State<StemsScreen> {
   }
 }
 
-/// Where the ring starts (a thicker ring when there are many parts).
-double _inner(int n) => n > 8 ? 0.44 : 0.5;
+/// Where the ring starts and ends (of its half width): the cover is
+/// always the same size; with many parts the slices are shorter.
+double _inner(int n) => 0.5;
+double _outer(int n) => n > 8 ? 0.84 : 1.0;
 
 /// The song as a ring: one slice per part, lit when you hear it.
 class _StemRing extends StatelessWidget {
@@ -485,7 +487,7 @@ class _StemRing extends StatelessWidget {
     final c = size.center(Offset.zero);
     final v = p - c;
     final r = v.distance, outer = size.width / 2;
-    if (r < outer * _inner(stems.length) || r > outer) return null;
+    if (r < outer * _inner(stems.length) || r > outer * _outer(stems.length)) return null;
     // Slice 0 starts at the top, going clockwise.
     var a = atan2(v.dy, v.dx) + pi / 2;
     if (a < 0) a += 2 * pi;
@@ -502,7 +504,7 @@ class _StemRing extends StatelessWidget {
       // Smaller as there are more parts; past 12, icons only (names below).
       final iconSize = n <= 6 ? 20.0 : n <= 12 ? 16.0 : 13.0;
       final fontSize = n <= 6 ? 11.0 : n <= 12 ? 9.0 : 0.0;
-      final r = outer * (1 + _inner(n)) / 2;
+      final r = outer * (_outer(n) + _inner(n)) / 2;
       final cell = min(80.0, 2 * pi * r / n);
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -555,7 +557,7 @@ class _RingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero);
-    final outer = size.width / 2, inner = outer * _inner(n);
+    final half = size.width / 2, outer = half * _outer(n), inner = half * _inner(n);
     final sweep = 2 * pi / n;
     final gap = n > 12 ? 0.012 : 0.025;
     for (var i = 0; i < n; i++) {

@@ -57,6 +57,21 @@ void main() {
     expect(t('Give It All To You').fileNameFor('Justin Bieber GIVE IT ALL TO YOU (01) JB writingonly'), 'Give It All To You (writingonly)');
   });
 
+  test('credits and original names pick the right version', () {
+    final cb = Tracker.forFile(song('/x/Justin Bieber - Double Negative [V1] (Chris Brown).mp3', 'Double Negative', 188))!;
+    expect(cb.song.title, contains('CHRIS BROWN'));
+    expect(cb.song.era, 'Changes');
+    final v1 = Tracker.forFile(song('/x/Justin Bieber - Double Negative [V1].mp3', 'Double Negative [V1]', 181))!;
+    expect(v1.song.version, 'V1');
+    expect(v1.named, isTrue);
+    expect(v1.song.era, 'bizzle');
+    final m = Tracker.forFile(song('/x/Justin Bieber MOMENTS_9.24.21.mp3', 'Moments', 240))!;
+    expect(m.sure, isTrue);
+    expect(m.song.title, contains('9.24.21'));
+    final r = Tracker.forFile(song('/x/Justin Bieber MOMENTS_-_J_COLE_RUFF.mp3', 'Moments', 276))!;
+    expect(r.song.title, contains('[RUFF]'));
+  });
+
   test('a file is found by its original name, or title and length', () {
     final og = Tracker.forFile(song('/x/Post Malone - No Reason (feat - JB) (Super Rough 1).mp3', 'No Reason', 199))!;
     expect(og.sure, isTrue);

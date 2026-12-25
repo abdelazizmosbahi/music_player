@@ -115,9 +115,12 @@ class EraOrganizer {
       if (here == null) continue; // only files already sorted by era
       final bp = erasOf[s.filePath];
       final bpEra = bp != null && bp.length == 1 ? bp.single : null;
-      // The tracker's era, when it knows the file for sure.
+      // The tracker's era, when it knows the file: for sure, or by the
+      // version or credits it names. Bieberpedia gives a song page's era to
+      // every version on it ("Double Negative" V1 is bizzle, the Chris
+      // Brown one Changes), so the tracker's version counts more.
       final tr = Tracker.forFile(s);
-      final trSong = tr != null && tr.sure ? tr.song : null;
+      final trSong = tr != null && (tr.sure || tr.named) ? tr.song : null;
       final trEra = trSong == null ? null : collectionEraOf(trSong.era);
       final pick = decideEra(bpEra, trEra, trSong?.recorded);
       if (pick == null) continue; // no info: it stays as it is
@@ -235,7 +238,7 @@ class EraOrganizer {
           if (root != null) folder = folderFor(root, l.key);
         } else {
           // The album folder: where your copy of the official song is.
-          final song = f.sure.where((s) => s.filePath.contains('/STUDIO ALBUM/')).firstOrNull;
+          final song = f.sure.where((s) => s.filePath.contains('/STUDIO ALBUM/') || s.filePath.contains('/Official/')).firstOrNull;
           if (song != null) folder = after[song.filePath]?.toFolder ?? _dir(song.filePath);
         }
         if (folder == null) continue;
@@ -280,7 +283,10 @@ class EraOrganizer {
       // Shown while playing: Bieberpedia's title, the take in the version
       // field ("V2"); a version like "Demo" you set yourself is kept.
       final title = e?.title ?? t.cleanTitle;
-      final v = (e?.version ?? t.version)?.replaceAll(RegExp(r'[\[\]]'), '').trim();
+      // Bieberpedia's numbering when it knows the file: the collection
+      // checks files against its lists (the tracker counts differently:
+      // its "Double Negative [V4]" is Bieberpedia's V1 with Chris Brown).
+      final v = (e != null ? e.version : t.version)?.replaceAll(RegExp(r'[\[\]]'), '').trim();
       final version = v == null || v.isEmpty ? s.version : v;
       // On disk: the original file name the tracker gives, else its title.
       final want = t.og != null ? t.og! : '$keep${t.fileNameFor(base)}';
@@ -322,7 +328,7 @@ class EraOrganizer {
           to = want;
           reason = 'Collection era: ${era.name}';
         }
-      } else if (parent.split('/').last.toUpperCase() == 'STUDIO ALBUM') {
+      } else if ({'STUDIO ALBUM', 'OFFICIAL'}.contains(parent.split('/').last.toUpperCase())) {
         // Songs in subfolders (CD 1, CD 2) count for the album folder.
         final songs = [for (final e in byDir.entries) if (e.key == dir || e.key.startsWith('$dir/')) ...e.value];
         final counts = <String, int>{};
