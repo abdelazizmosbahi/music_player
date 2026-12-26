@@ -23,8 +23,8 @@ class SongStore {
   /// A copy kept with your Bieber files (BIEBS/[file]): survives uninstalls.
   /// Debug builds keep theirs apart.
   static String inBiebs(String file) => kDebugMode
-      ? '/storage/emulated/0/Documents/LocalWave/debug/$file'
-      : '/storage/emulated/0/ASIZ/1_emotion/1 emotion/BIEBS/$file';
+      ? '/storage/emulated/0/Documents/LocalWave Player/debug/$file'
+      : '/storage/emulated/0/Documents/LocalWave Player/$file';
 
   static Future<Map<String, dynamic>?> _read(File f) async {
     try {

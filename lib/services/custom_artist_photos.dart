@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 /// A picked photo always wins over the downloaded one.
 class CustomArtistPhotos {
   CustomArtistPhotos._();
-  static const _shared = '/storage/emulated/0/Documents/LocalWave/artist_photos';
+  static const _shared = '/storage/emulated/0/Documents/LocalWave Player/artist_photos';
 
   /// Bumped on every change (and after loading) so avatars redraw.
   static final changes = ValueNotifier<int>(0);

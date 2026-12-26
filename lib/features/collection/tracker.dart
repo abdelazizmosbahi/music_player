@@ -3,7 +3,6 @@ import 'package:path_provider/path_provider.dart';
 import 'dart:io';
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 
 import '../../data/models/song.dart';
 import 'collection.dart';
@@ -203,10 +202,11 @@ class Tracker {
     String json;
     try {
       final f = await _customFile();
-      json = f.existsSync() ? await f.readAsString() : await rootBundle.loadString('assets/tracker.json');
+      json = f.existsSync() ? await f.readAsString() : '[]'; // no built-in tracker in this edition
     } catch (_) {
-      json = await rootBundle.loadString('assets/tracker.json');
+      json = '[]';
     }
+    if (json.isEmpty) json = '[]';
     final raw = jsonDecode(json) as List;
     setAll([for (final m in raw) TrackerSong.fromJson(m as Map)]);
     return _all!;

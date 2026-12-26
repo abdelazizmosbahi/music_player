@@ -29,7 +29,7 @@ class _LocalWaveAppState extends ConsumerState<LocalWaveApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'LocalWave',
+      title: 'LocalWave Player',
       navigatorKey: LockScreenPlayerController.navigatorKey,
       scaffoldMessengerKey: appMessengerKey,
       debugShowCheckedModeBanner: false,
@@ -54,9 +54,9 @@ class _SplashScreen extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.music_note_rounded, color: Color(0xFF1ED760), size: 80),
+            Icon(Icons.music_note_rounded, color: Color(0xFF8A5CF6), size: 80),
             SizedBox(height: 16),
-            Text('LocalWave', style: TextStyle(
+            Text('LocalWave Player', style: TextStyle(
               color: Colors.white, fontSize: 32, fontWeight: FontWeight.w700,
             )),
             SizedBox(height: 8),

@@ -228,6 +228,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     String? group;
     for (final f in Feature.values) {
       if (f.group == 'Song menu') continue; // has its own section
+      if (removedFeatures.contains(f)) continue; // not in this edition
       if (f.group != group) {
         group = f.group;
         out.add(Padding(
@@ -274,7 +275,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   List<Widget> _songMenuItems() {
     final on = ref.watch(appFeaturesProvider);
     final n = ref.read(appFeaturesProvider.notifier);
-    final items = [for (final f in Feature.values) if (f.group == 'Song menu') f];
+    final items = [for (final f in Feature.values) if (f.group == 'Song menu' && !removedFeatures.contains(f)) f];
     final allOn = items.every((f) => on[f] ?? true);
     return [
       Padding(

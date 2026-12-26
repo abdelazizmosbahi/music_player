@@ -6,7 +6,7 @@ name: Build LocalWave
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, general]
     paths-ignore: ['**.md', 'LICENSE']
 
 jobs:

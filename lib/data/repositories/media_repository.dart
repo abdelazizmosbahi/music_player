@@ -169,7 +169,8 @@ class MediaRepository {
   /// new path → old path.
   static Future<Map<String, String>> _movedFiles() async {
     try {
-      final f = File('/storage/emulated/0/ASIZ/1_emotion/1 emotion/BIEBS/moved_files.json');
+      // Not in this edition (the personal app's BIEBS tidy).
+      final f = File('/nonexistent/moved_files.json');
       if (!f.existsSync()) return const {};
       final m = jsonDecode(await f.readAsString()) as Map;
       return {for (final e in m.entries) e.value as String: e.key as String};

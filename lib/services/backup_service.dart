@@ -17,7 +17,7 @@ import 'song_info_backup.dart';
 class BackupService {
   BackupService._();
   // The debug build keeps its own backup, so testing never touches yours.
-  static const _dir = '/storage/emulated/0/Documents/LocalWave${kDebugMode ? '/debug' : ''}';
+  static const _dir = '/storage/emulated/0/Documents/LocalWave Player${kDebugMode ? '/debug' : ''}';
   static const _file = '$_dir/backup.json';
   static Timer? _timer;
   static bool _busy = false;

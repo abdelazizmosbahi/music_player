@@ -132,8 +132,15 @@ const _hiddenInSimple = {
   Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions, Feature.lyricsFind, Feature.versions, Feature.versionDiff, Feature.bpVersions, Feature.familyTree, Feature.eraMode, Feature.concerts, Feature.collection, Feature.linerNotes, Feature.songParts, Feature.instrumentals, Feature.eraOrganizer, Feature.stems, Feature.geniusAbout, Feature.quickCollection, Feature.trackerBadge, Feature.missingLeaks, Feature.eraCovers,
 };
 
+/// Not in this edition: the Bieber collection tools (collection, tracker,
+/// organize by era and what hangs on them). Always off, not listed.
+const removedFeatures = {
+  Feature.collection, Feature.quickCollection, Feature.trackerBadge, Feature.missingLeaks,
+  Feature.eraOrganizer, Feature.eraCovers,
+};
+
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {
-  AppFeatures._() : super({for (final f in Feature.values) f: true}) {
+  AppFeatures._() : super({for (final f in Feature.values) f: !removedFeatures.contains(f)}) {
     _load();
   }
 
@@ -147,7 +154,8 @@ class AppFeatures extends StateNotifier<Map<Feature, bool>> {
   static bool hiddenBySimple(Feature f) => instance._simple && _hiddenInSimple.contains(f);
 
   void _publish() => state = {
-        for (final f in Feature.values) f: (_mine[f] ?? true) && !(_simple && _hiddenInSimple.contains(f)),
+        for (final f in Feature.values)
+          f: !removedFeatures.contains(f) && (_mine[f] ?? true) && !(_simple && _hiddenInSimple.contains(f)),
       };
 
   /// Simple ↔ Full. Nothing is deleted and your own switches stay as they were.
@@ -160,7 +168,7 @@ class AppFeatures extends StateNotifier<Map<Feature, bool>> {
   /// App-wide instance, so services can check features too.
   static final instance = AppFeatures._();
 
-  static bool isOn(Feature f) => instance.state[f] ?? true;
+  static bool isOn(Feature f) => !removedFeatures.contains(f) && (instance.state[f] ?? true);
 
   Future<void> _load() async {
     final p = await SharedPreferences.getInstance();
@@ -182,4 +190,4 @@ class AppFeatures extends StateNotifier<Map<Feature, bool>> {
 final appFeaturesProvider = StateNotifierProvider<AppFeatures, Map<Feature, bool>>((ref) => AppFeatures.instance);
 
 /// Watch one feature (rebuilds when it is switched).
-final featureProvider = Provider.family<bool, Feature>((ref, f) => ref.watch(appFeaturesProvider)[f] ?? true);
+final featureProvider = Provider.family<bool, Feature>((ref, f) => !removedFeatures.contains(f) && (ref.watch(appFeaturesProvider)[f] ?? true));

@@ -11,7 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class ExcludedFolders {
   static const _key = 'excluded_folders';
   static const builtIn = ['/storage/emulated/0/Music/PhoneRecord'];
-  static const _backupPath = '/storage/emulated/0/Documents/LocalWave/excluded_folders.txt';
+  static const _backupPath = '/storage/emulated/0/Documents/LocalWave Player/excluded_folders.txt';
   static List<String>? _cache;
 
   static bool isBuiltIn(String f) => builtIn.any((b) => b.toLowerCase() == f.toLowerCase());

@@ -24,7 +24,7 @@ class PlaybackLog {
   /// Saves song, time and the last 30 lines to Documents/LocalWave/debug.
   static Future<String?> markGlitch(String song, Duration at) async {
     try {
-      final f = File('/storage/emulated/0/Documents/LocalWave/debug/glitches.txt');
+      final f = File('/storage/emulated/0/Documents/LocalWave Player/debug/glitches.txt');
       await f.parent.create(recursive: true);
       final last = _lines.length > 30 ? _lines.sublist(_lines.length - 30) : _lines;
       await f.writeAsString(

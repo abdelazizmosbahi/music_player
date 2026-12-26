@@ -16,8 +16,8 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.localwave.localwave"
-        manifestPlaceholders["appLabel"] = "LocalWave"
+        applicationId = "com.localwave.player"
+        manifestPlaceholders["appLabel"] = "LocalWave Player"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // jaudiotagger (lyrics tag writing) needs java.nio.file → API 26+
@@ -58,7 +58,7 @@ android {
         // so testing never replaces it or touches its data.
         debug {
             applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "LocalWave Debug"
+            manifestPlaceholders["appLabel"] = "LocalWave Player Debug"
         }
         release {
             signingConfig = signingConfigs.findByName("ci") ?: signingConfigs.getByName("debug")
