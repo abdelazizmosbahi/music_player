@@ -1,3 +1,4 @@
+import '../features/collection/era_covers.dart';
 import '../core/utils/plural.dart';
 import '../services/task_queue.dart';
 import 'package:flutter/material.dart';
@@ -28,7 +29,8 @@ Future<Song?> moveSongToFolder(BuildContext context, WidgetRef ref, Song song) a
     return null;
   }
   try {
-    final moved = await moveSongFile(ref, song, folder);
+    var moved = await moveSongFile(ref, song, folder);
+    moved = await applyEraLook(ref, moved);
     messenger.showSnackBar(SnackBar(
       content: GestureDetector(
         onTap: messenger.hideCurrentSnackBar, // tap the message to close it
@@ -67,7 +69,7 @@ Future<int> moveSongsToFolder(BuildContext context, WidgetRef ref, List<Song> so
   TaskQueue.instance.run<Song>(
     'Moving songs',
     todo,
-    (s) => moveSongFile(ref, s, folder),
+    (s) async => applyEraLook(ref, await moveSongFile(ref, s, folder)),
     summary: (t) => t.failed == 0 && !t.cancelled
         ? 'Moved ${songCountLabel(t.done)} to $where'
         : 'Moved ${t.done - t.failed} of ${t.total}${t.firstError == null ? '' : '. ${t.firstError}'}',

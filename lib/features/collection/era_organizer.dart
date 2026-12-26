@@ -1,3 +1,5 @@
+import '../../services/app_features.dart';
+import 'era_covers.dart';
 import 'tracker.dart';
 import '../../services/song_store.dart';
 import 'dart:io';
@@ -549,10 +551,13 @@ class _EraOrganizerScreenState extends ConsumerState<EraOrganizerScreen> {
           m.song.title,
           () async {
             var s = m.song;
+            // Into an era folder: that era's cover and album, from your Covers folder.
+            final era = AppFeatures.isOn(Feature.eraCovers) ? EraCovers.eraOf(m.toFolder) : null;
+            final cover = era == null ? null : await EraCovers.pngFor(era, m.toFolder);
             // The tag first: if anything stops halfway, the file is still where it was.
-            if (m.album != null && m.album != s.album) {
-              await saveSongEdits(ref, s, s.copyWith(album: m.album));
-              s = s.copyWith(album: m.album);
+            if ((m.album != null && m.album != s.album) || cover != null) {
+              await saveSongEdits(ref, s, s.copyWith(album: m.album ?? s.album), newArtSource: cover);
+              s = s.copyWith(album: m.album ?? s.album);
             }
             if (m.kind == OrganizeKind.rename) {
               s = await EraOrganizer.rename(ref, s, m.newName!, m.newTitle!, m.newVersion);
