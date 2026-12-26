@@ -14,7 +14,7 @@ import '../../services/song_store.dart';
 /// same position" then sounds like an echo when you switch. This finds,
 /// once per pair, how far one is from the other by lining up their beats.
 class AltAlign {
-  static final _store = SongStore('alt_offsets');
+  static final _store = SongStore('alt_offsets', mirror: SongStore.inBiebs('instrumental_offsets.json'));
   static const _rate = 4000; // Hz, mono: enough for drums and attacks
   static const _frame = 8; // samples → 2 ms steps
   static const _maxLagMs = 3000;

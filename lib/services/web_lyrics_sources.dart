@@ -416,7 +416,7 @@ class BieberpediaSource {
   }
 
   /// Your version choice per file (item 14): path → {"v": version name}.
-  static final choices = SongStore('bp_version');
+  static final choices = SongStore('bp_version', mirror: SongStore.inBiebs('bieberpedia_versions.json'));
 
   /// The page as seen through the version you chose for this file.
   Future<BieberpediaInfo?> infoFor(Song song) async {

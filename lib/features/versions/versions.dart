@@ -14,7 +14,7 @@ import '../../services/song_store.dart';
 /// (demo, leak, final…) are linked; the player can jump to another version
 /// at the same moment, matched by lyric lines.
 class Versions {
-  static final store = SongStore('versions'); // path → {"g": group id}
+  static final store = SongStore('versions', mirror: SongStore.inBiebs('versions.json')); // path → {"g": group id}
 
   static String? _group(Song s) => (store[s.filePath] as Map?)?['g'] as String?;
 

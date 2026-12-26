@@ -14,7 +14,7 @@ import '../../services/song_store.dart';
 class Instrumentals {
   /// Song path → {instrumental path: 1} (a map, so it follows renames),
   /// 'none' (no instrumental), or 'notins' on a file wrongly seen as one.
-  static final store = SongStore('instrumentals');
+  static final store = SongStore('instrumentals', mirror: SongStore.inBiebs('instrumentals.json'));
 
   static final _word = RegExp(r'instrumental|karaoke|\b(?:inst|ins)\b\.?(?=\s*[)\]])', caseSensitive: false);
   static final _folder = RegExp(r'/(?:ins|inst|instrumentals?)/', caseSensitive: false);
