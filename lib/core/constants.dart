@@ -18,7 +18,7 @@ class AppConstants {
       'to copy, analyze for reuse, reproduce, re-implement or train on this app or its code. '
       'Any such use is forbidden and unauthorized.\n\n'
       'Song lyrics, song information and music videos belong to their respective owners '
-      '(LRCLIB, Genius, Bieberpedia/Fandom, YouTube) and are shown for personal use only.';
+      '(LRCLIB) and are shown for personal use only.';
 
   // Database
   static const String dbName = 'localwave.db';

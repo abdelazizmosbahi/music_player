@@ -128,7 +128,7 @@ class _LyricsSearchSheetState extends State<_LyricsSearchSheet> {
               Expanded(child: _buildPreview(_preview!)),
             Padding(
               padding: const EdgeInsets.all(8),
-              child: Text('Lyrics from lrclib.net, genius.com and Bieberpedia',
+              child: Text('Lyrics from lrclib.net',
                   style: AppTextStyles.bodySmallSecondary),
             ),
           ],

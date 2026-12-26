@@ -22,7 +22,7 @@ enum Feature {
       Icons.layers_rounded, 'Player'),
   familyTree('Song family tree', 'A map of a song\'s demos, leaks, final and remixes; tap one to play',
       Icons.account_tree_rounded, 'Player'),
-  eraMode('Era mode', 'Each album era gets its own colors, font and moving background (Calm effects keeps it still)',
+  eraMode('Era mode', 'Each decade gets its own colors, font and moving background (Calm effects keeps it still)',
       Icons.palette_rounded, 'Player'),
   songParts('Song parts and singer styles', 'Chorus, verse, bridge… and who sings each line, each with its own look',
       Icons.queue_music_rounded, 'Player'),
@@ -52,7 +52,7 @@ enum Feature {
       Icons.format_quote_rounded, 'Home'),
   pairTransitions('Your own transitions', 'For a pair of songs: where the first leaves, where the second comes in, and the style',
       Icons.merge_type_rounded, 'Player'),
-  releaseDays('Release-day anniversaries', '"Released 10 years ago today" on Home; full release dates from Bieberpedia or typed in',
+  releaseDays('Release-day anniversaries', '"Released 10 years ago today" on Home, from the dates you type in',
       Icons.cake_rounded, 'Home'),
   vault('Vault', 'A shelf for unreleased songs with version, source note and date; can hide them and lock with a PIN',
       Icons.lock_rounded, 'Library'),
@@ -137,6 +137,10 @@ const _hiddenInSimple = {
 const removedFeatures = {
   Feature.collection, Feature.quickCollection, Feature.trackerBadge, Feature.missingLeaks,
   Feature.eraOrganizer, Feature.eraCovers,
+  // Artist-specific (Bieberpedia) and Genius text.
+  Feature.bpVersions, Feature.linerNotes, Feature.songStories, Feature.geniusAbout,
+  // Found through Genius, and plays YouTube muted under your file (against its terms).
+  Feature.musicVideos,
 };
 
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {
@@ -155,7 +159,9 @@ class AppFeatures extends StateNotifier<Map<Feature, bool>> {
 
   void _publish() => state = {
         for (final f in Feature.values)
-          f: !removedFeatures.contains(f) && (_mine[f] ?? true) && !(_simple && _hiddenInSimple.contains(f)),
+          f: !removedFeatures.contains(f) &&
+              (_mine[f] ?? true) &&
+              !(_simple && _hiddenInSimple.contains(f)),
       };
 
   /// Simple ↔ Full. Nothing is deleted and your own switches stay as they were.

@@ -327,8 +327,8 @@ class _TopBar extends ConsumerWidget {
                 ),
               if (data.isNotEmpty && data.synced) _item('animated', Icons.auto_awesome_rounded, 'Animated lyrics'),
               _item('search', Icons.search_rounded, 'Search online'),
-              if (data.isNotEmpty && AppFeatures.isOn(Feature.songParts))
-                _item('parts', Icons.queue_music_rounded, 'Get song parts from the web'),
+              // No web source for song parts in LocalWave Player (they came from Genius).
+
               if (song != null && BieberpediaSource.isBieberSong(song!) && AppFeatures.isOn(Feature.bpVersions))
                 _item('bpversion', Icons.layers_rounded, 'Change version (Bieberpedia)'),
               if (data.isNotEmpty && !data.isSavedToFile)

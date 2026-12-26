@@ -71,6 +71,8 @@ class GeniusSource {
   static const _ua = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36';
 
   static Future<List<GeniusHit>> search(String query) async {
+    return const []; // not in LocalWave Player (fan-wiki / Genius text)
+
     final body = await _get(
       Uri.https('genius.com', '/api/search/song', {'q': query, 'per_page': '5'}),
       userAgent: _ua,
@@ -100,6 +102,8 @@ class GeniusSource {
 
   /// Best hit whose title matches the song title.
   static Future<String?> findLyrics(String title, String artist) async {
+    return null; // not in LocalWave Player (fan-wiki / Genius text)
+
     final hits = await search('$artist $title'.trim());
     final want = _norm(title);
     final artistKey = _norm(artist);
@@ -118,6 +122,8 @@ class GeniusSource {
 
   /// Best hit whose title (and artist, if known) matches the song.
   static Future<GeniusHit?> bestHit(String title, String artist) async {
+    return null; // not in LocalWave Player (fan-wiki / Genius text)
+
     final hits = await search('$artist $title'.trim());
     final want = _norm(title);
     final artistKey = _norm(artist);
@@ -133,6 +139,8 @@ class GeniusSource {
 
   /// The song's "About" text on Genius (null when it has none).
   static Future<String?> description(GeniusHit hit) async {
+    return null; // not in LocalWave Player (fan-wiki / Genius text)
+
     final path = hit.apiPath;
     if (path == null) return null;
     final body = await _get(Uri.https('genius.com', '/api$path', {'text_format': 'plain'}), userAgent: _ua);
@@ -149,6 +157,8 @@ class GeniusSource {
 
   /// YouTube id of the song's official video as listed on Genius, if any.
   static Future<String?> officialVideoId(GeniusHit hit) async {
+    return null; // not in LocalWave Player (fan-wiki / Genius text)
+
     final path = hit.apiPath;
     if (path == null) return null;
     final body = await _get(Uri.https('genius.com', '/api$path'), userAgent: _ua);
@@ -176,6 +186,8 @@ class GeniusSource {
 
   /// Scrapes the lyrics containers from a Genius song page.
   static Future<String?> fetchLyrics(String url) async {
+    return null; // not in LocalWave Player (fan-wiki / Genius text)
+
     final html = await _get(Uri.parse(url), userAgent: _ua);
     if (html == null) return null;
     final parts = <String>[];
@@ -411,6 +423,8 @@ class BieberpediaSource {
 
   /// True for Justin Bieber songs (by artist tag, or a Bieber folder).
   static bool isBieberSong(Song s) {
+    return false; // LocalWave Player has no artist-specific features
+    // ignore: dead_code
     final hay = '${s.artist} ${s.filePath}'.toLowerCase();
     return hay.contains('bieber') || hay.contains('biebs');
   }
@@ -503,6 +517,8 @@ class BieberpediaSource {
 
   /// Raw wikitext of any page; null when offline or missing.
   Future<String?> wikitext(String page) async {
+    return null; // not in LocalWave Player (fan-wiki / Genius text)
+
     final body = await _get(Uri.https(_host, '/api.php', {
       'action': 'parse',
       'page': page,

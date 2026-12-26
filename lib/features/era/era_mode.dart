@@ -56,24 +56,6 @@ class Era {
 /// lettering, Justice heavy capitals: no exact font exists, so these are
 /// close looks you can change per album.
 final eras = <Era>[
-  Era('myworld', 'My World', const [Color(0xFF7FB2E0), Color(0xFF1E3A6E)], const Color(0xFFBFE0FF), 'Comfortaa', null,
-      weight: FontWeight.w700),
-  Era('believe', 'Believe', const [Color(0xFF2B3A42), Color(0xFF0E1215)], const Color(0xFFE8C547), 'Josefin Sans', null,
-      weight: FontWeight.w300, spacing: 5, caps: true),
-  Era('journals', 'Journals', const [Color(0xFF8C8580), Color(0xFF1A1A1A)], const Color(0xFFEDEDED), 'Homemade Apple', null,
-      weight: FontWeight.w400),
-  Era('purpose', 'Purpose', const [Color(0xFF7F7F7F), Color(0xFF0A0A0A)], const Color(0xFFEDEDED), 'Permanent Marker', null,
-      weight: FontWeight.w400, spacing: 1, caps: true),
-  // Changes: white graffiti-tag capitals, sharp triangular strokes (the C is a "<").
-  Era('changes', 'Changes', const [Color(0xFFE0453A), Color(0xFF3A0E0B)], const Color(0xFFFFE3DE), 'Sedgwick Ave Display', null,
-      weight: FontWeight.w400, spacing: 1, caps: true),
-  // Justice: ultra-heavy packed capitals with angled notches cut in.
-  Era('justice', 'Justice', const [Color(0xFF1E4E79), Color(0xFF050B14)], const Color(0xFF8FD3FF), 'Dela Gothic One', null,
-      weight: FontWeight.w400, spacing: 0, caps: true),
-  Era('swag', 'SWAG', const [Color(0xFF555555), Color(0xFF000000)], const Color(0xFFD9D9D9), 'Cormorant Garamond', null,
-      weight: FontWeight.w600, spacing: 3, caps: true),
-  Era('swag2', 'SWAG II', const [Color(0xFFF4C2C2), Color(0xFF3A2526)], const Color(0xFFF4C2C2), 'DM Serif Display', null,
-      weight: FontWeight.w400, spacing: 2, caps: true),
   Era('holiday', 'Under the Mistletoe', const [Color(0xFFB3122E), Color(0xFF1A0508)], const Color(0xFFF2EFEA), 'Great Vibes', null,
       weight: FontWeight.w400),
   // By decade, for everything else.
@@ -180,11 +162,7 @@ class EraMode {
   /// The era picked from the album and year (no override).
   static Era? auto(Song s) {
     final t = '${s.album} ${s.filePath}'.toLowerCase();
-    const albums = {
-      'my world': 'myworld', 'never say never': 'myworld', 'believe': 'believe', 'journals': 'journals',
-      'purpose': 'purpose', 'changes': 'changes', 'justice': 'justice', 'swag ii': 'swag2', 'swag 2': 'swag2',
-      'swag': 'swag', 'mistletoe': 'holiday', 'christmas': 'holiday',
-    };
+    const albums = {'mistletoe': 'holiday', 'christmas': 'holiday', 'xmas': 'holiday'};
     for (final e in albums.entries) {
       if (t.contains(e.key)) return eraByKey(e.value);
     }
