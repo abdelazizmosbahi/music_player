@@ -1,3 +1,5 @@
+import '../stems/stems_player.dart';
+import 'lock_stems_view.dart';
 import '../now_playing/tracklist_bar.dart';
 import '../../shared_widgets/marquee_text.dart';
 import 'dart:async';
@@ -30,6 +32,7 @@ class _LockScreenPlayerState extends ConsumerState<LockScreenPlayer> {
   @override
   void initState() {
     super.initState();
+    StemsPlayer.instance.addListener(_stemsChanged);
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       final now = DateTime.now();
       if (now.minute != _now.minute) setState(() => _now = now);
@@ -39,10 +42,15 @@ class _LockScreenPlayerState extends ConsumerState<LockScreenPlayer> {
   @override
   void dispose() {
     _clock.cancel();
+    StemsPlayer.instance.removeListener(_stemsChanged);
     super.dispose();
   }
 
   void _unlock() => NativeBridge.dismissKeyguard();
+
+  /// Changes when the stems open or close (not on every position tick).
+  final _stemsOn = ValueNotifier<bool>(StemsPlayer.instance.ready);
+  void _stemsChanged() => _stemsOn.value = StemsPlayer.instance.ready;
 
   @override
   Widget build(BuildContext context) {
@@ -63,10 +71,32 @@ class _LockScreenPlayerState extends ConsumerState<LockScreenPlayer> {
             _dragUp = 0;
           },
           child: PlayerBackground(
-            song: song,
+            song: StemsPlayer.instance.ready ? (StemsPlayer.instance.song ?? song) : song,
             strong: true,
             child: SafeArea(
-              child: Column(
+              child: ListenableBuilder(
+                // Stems playing: their ring and buttons instead of the song.
+                listenable: _stemsOn,
+                builder: (context, _) => StemsPlayer.instance.ready
+                    ? Column(children: [
+                        const SizedBox(height: 16),
+                        Text(DateFormat('HH:mm').format(_now),
+                            style: AppTextStyles.displayLarge.copyWith(
+                                fontSize: 56, fontWeight: FontWeight.w300, color: Colors.white, height: 1)),
+                        const SizedBox(height: 12),
+                        const Expanded(child: LockStemsView()),
+                        GestureDetector(
+                          onTap: _unlock,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                            child: Column(children: [
+                              const Icon(Icons.keyboard_arrow_up_rounded, color: Colors.white70, size: 28),
+                              Text('Swipe up to unlock', style: AppTextStyles.bodySmall.copyWith(color: Colors.white70)),
+                            ]),
+                          ),
+                        ),
+                      ])
+                    : Column(
                 children: [
                   const SizedBox(height: 16),
                   Text(
@@ -163,6 +193,7 @@ class _LockScreenPlayerState extends ConsumerState<LockScreenPlayer> {
                     ),
                   ),
                 ],
+              ),
               ),
             ),
           ),

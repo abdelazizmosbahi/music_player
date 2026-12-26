@@ -1,3 +1,4 @@
+import '../features/stems/stems_player.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../features/lock_screen/lock_screen_player.dart';
@@ -29,9 +30,10 @@ class LockScreenPlayerController {
     });
 
     void update() {
+      // The song playing, or its stems.
+      final stems = StemsPlayer.instance;
       final armed = LyricsSettingsNotifier.instance.current.lockScreenPlayer &&
-          handler.player.playing &&
-          handler.currentSong != null;
+          ((handler.player.playing && handler.currentSong != null) || (stems.ready && stems.playing));
       if (armed != _armed) {
         _armed = armed;
         NativeBridge.setLockPlayerArmed(armed);
@@ -39,6 +41,7 @@ class LockScreenPlayerController {
     }
 
     handler.playingStream.listen((_) => update());
+    StemsPlayer.instance.addListener(update);
     LyricsSettingsNotifier.instance.addListener((_) => update());
   }
 

@@ -253,7 +253,7 @@ class _StemsScreenState extends ConsumerState<StemsScreen> {
                 Center(
                   child: SizedBox.square(
                     dimension: size,
-                    child: _StemRing(
+                    child: StemRing(
                       stems: stems,
                       audible: p.audible,
                       solo: p.solo,
@@ -352,13 +352,13 @@ double _inner(int n) => 0.5;
 double _outer(int n) => n > 8 ? 0.84 : 1.0;
 
 /// The song as a ring: one slice per part, lit when you hear it.
-class _StemRing extends StatelessWidget {
+class StemRing extends StatelessWidget {
   final List<Stem> stems;
   final bool Function(int) audible;
   final int? solo;
   final void Function(int) onTap, onLongPress;
   final Widget center;
-  const _StemRing({required this.stems, required this.audible, required this.solo, required this.onTap, required this.onLongPress, required this.center});
+  const StemRing({required this.stems, required this.audible, required this.solo, required this.onTap, required this.onLongPress, required this.center});
 
   int? _hit(Offset p, Size size) {
     final c = size.center(Offset.zero);
