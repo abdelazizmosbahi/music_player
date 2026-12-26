@@ -34,6 +34,10 @@ enum Feature {
       Icons.fact_check_rounded, 'Library'),
   quickCollection('Collection & tracker button', 'A small button on every page that opens the collection or the tracker',
       Icons.bookmarks_rounded, 'Library'),
+  trackerBadge('Verified badge', 'A tick next to songs linked to a tracker song (found surely or picked by you)',
+      Icons.verified_rounded, 'Library'),
+  missingLeaks('Missing leaks on era albums', 'On an era album ("Bizzle Era"…): the leaked songs of that era you don\'t have yet, faded',
+      Icons.playlist_remove_rounded, 'Library'),
   geniusAbout('Song stories from Genius', 'For other artists: the Genius description of the song over the cover, like Bieberpedia',
       Icons.auto_stories_rounded, 'Player'),
   stems('Stems', 'Songs with a stems folder (STEMS/<song>): a ring of parts to mute or hear alone',
@@ -123,7 +127,7 @@ const _hiddenInSimple = {
   Feature.playerShare, Feature.playerEq, Feature.fixInfoMenu, Feature.restoreInfo,
   Feature.moveSong, Feature.ringtoneMaker, Feature.downloads, Feature.tabFolders,
   Feature.tabGenres, Feature.artistPhotos, Feature.artistFilters, Feature.folderTapSelects,
-  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions, Feature.lyricsFind, Feature.versions, Feature.versionDiff, Feature.bpVersions, Feature.familyTree, Feature.eraMode, Feature.concerts, Feature.collection, Feature.linerNotes, Feature.songParts, Feature.instrumentals, Feature.eraOrganizer, Feature.stems, Feature.geniusAbout, Feature.quickCollection,
+  Feature.healthCheck, Feature.memoryCapsules, Feature.moments, Feature.nightMode, Feature.carMode, Feature.oneSecond, Feature.vault, Feature.releaseDays, Feature.pairTransitions, Feature.lyricsFind, Feature.versions, Feature.versionDiff, Feature.bpVersions, Feature.familyTree, Feature.eraMode, Feature.concerts, Feature.collection, Feature.linerNotes, Feature.songParts, Feature.instrumentals, Feature.eraOrganizer, Feature.stems, Feature.geniusAbout, Feature.quickCollection, Feature.trackerBadge, Feature.missingLeaks,
 };
 
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {

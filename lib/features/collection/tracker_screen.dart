@@ -1,3 +1,4 @@
+import 'tracker_links.dart';
 import '../../shared_widgets/song_file_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -93,7 +94,10 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
     final m = _marks;
     v == null ? m.remove(t.id) : m[t.id] = v;
     await Collection.marks.put('tracker_marks', m.isEmpty ? null : m);
-    if (mounted) setState(() {});
+    if (mounted) {
+      refreshTrackerLinks(ref); // the verified badges and missing lists
+      setState(() {});
+    }
   }
 
   void _play(Song s, List<Song> queue) {

@@ -1,3 +1,4 @@
+import '../features/collection/tracker_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -112,6 +113,7 @@ class SongTile extends ConsumerWidget {
                           const SizedBox(width: 6),
                           VersionBadge(fmt, fontSize: 9),
                         ],
+                        TrackerBadge(song),
                       ],
                     ),
                     const SizedBox(height: 2),

@@ -1,3 +1,5 @@
+import '../collection/tracker_links.dart';
+import '../collection/era_organizer.dart';
 import 'fix_album_screen.dart';
 import '../../services/task_queue.dart';
 import '../../data/models/song.dart';
@@ -124,6 +126,8 @@ class AlbumDetailScreen extends ConsumerWidget {
               childCount: album.songs.length,
             ),
           ),
+          // An era album ("Bizzle Era"): the leaks you don't have yet.
+          if (EraOrganizer.eraOfFolder(album.title) case final era?) MissingLeaksSliver(era: era),
           const SliverPadding(padding: EdgeInsets.only(bottom: 100)),
         ],
       ),
