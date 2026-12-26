@@ -41,11 +41,41 @@ jobs:
             echo "::warning::LOCALWAVE_KEYSTORE secret is not set: this APK is signed with a new key and will NOT install over the app on your phone."
           fi
 
+      - name: Upload key (LocalWave Player, Google Play)
+        if: github.ref == 'refs/heads/general'
+        env:
+          UPLOAD_B64: ${{ secrets.UPLOAD_KEYSTORE }}
+        run: |
+          if [ -n "$UPLOAD_B64" ]; then
+            echo "$UPLOAD_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            echo "UPLOAD_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+          fi
+
       - name: Dependencies
         run: flutter pub get
 
       - name: Build release APK
+        env:
+          UPLOAD_STORE_PASSWORD: ${{ secrets.UPLOAD_STORE_PASSWORD }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
         run: flutter build apk --release --target-platform android-arm64
+
+      # Google Play takes an app bundle (.aab), signed with the upload key.
+      - name: Build Play Store bundle
+        if: github.ref == 'refs/heads/general' && env.UPLOAD_KEYSTORE_FILE != ''
+        env:
+          UPLOAD_STORE_PASSWORD: ${{ secrets.UPLOAD_STORE_PASSWORD }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+        run: flutter build appbundle --release
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/general' && env.UPLOAD_KEYSTORE_FILE != ''
+        with:
+          name: LocalWave-Player-PlayStore
+          path: build/app/outputs/bundle/release/app-release.aab
+          retention-days: 30
 
       - uses: actions/upload-artifact@v4
         with:
