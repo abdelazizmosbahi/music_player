@@ -1,3 +1,4 @@
+import 'premium.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -144,7 +145,9 @@ const removedFeatures = {
 };
 
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {
-  AppFeatures._() : super({for (final f in Feature.values) f: !removedFeatures.contains(f)}) {
+  AppFeatures._() : super({for (final f in Feature.values) f: !removedFeatures.contains(f) && !premiumFeatures.contains(f)}) {
+    Premium.active.addListener(_publish); // buying Premium turns its features on
+    Premium.load();
     _load();
   }
 
@@ -160,6 +163,7 @@ class AppFeatures extends StateNotifier<Map<Feature, bool>> {
   void _publish() => state = {
         for (final f in Feature.values)
           f: !removedFeatures.contains(f) &&
+              !Premium.locked(f) &&
               (_mine[f] ?? true) &&
               !(_simple && _hiddenInSimple.contains(f)),
       };

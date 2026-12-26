@@ -1,3 +1,5 @@
+import '../../services/premium.dart';
+import '../premium/premium_screen.dart';
 import '../lyrics/lyric_scenes.dart' show calmLyricEffects, setCalmLyricEffects;
 import '../../shared_widgets/alphabet_song_list.dart' show alphabetDial, setAlphabetDial;
 import '../health/health_check_screen.dart';
@@ -81,6 +83,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   List<Widget> _menu() => [
         const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Material(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(14),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: Premium.active,
+              builder: (context, has, _) => ListTile(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                leading: premiumCrown,
+                title: Text(has ? 'Premium' : 'Get Premium', style: AppTextStyles.bodyLarge),
+                subtitle: Text(has ? 'Everything unlocked, no ads' : 'Stems, versions, era mode and more · no ads',
+                    style: AppTextStyles.bodySmallSecondary),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => openPremium(context),
+              ),
+            ),
+          ),
+        ),
         // One switch: Simple (library, player, lyrics, playlists) or Full.
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -238,6 +259,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   color: AppColors.accent, fontWeight: FontWeight.w700, letterSpacing: 1)),
         ));
       }
+      if (Premium.locked(f)) {
+        out.add(_lockedTile(f));
+        continue;
+      }
       out.add(SwitchListTile(
         secondary: Icon(f.icon, color: (on[f] ?? true) ? AppColors.accent : AppColors.textTertiary),
         title: Text(f.title, style: AppTextStyles.bodyLarge),
@@ -298,7 +323,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       ),
       for (final f in items)
-        SwitchListTile(
+        if (Premium.locked(f)) _lockedTile(f) else SwitchListTile(
           secondary: Icon(f.icon, color: (on[f] ?? true) ? AppColors.accent : AppColors.textTertiary),
           title: Text(f.title, style: AppTextStyles.bodyLarge),
           subtitle: f.subtitle == null ? null : Text(f.subtitle!, style: AppTextStyles.bodySmallSecondary),
@@ -309,6 +334,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       const SizedBox(height: 40),
     ];
   }
+
+  /// A Premium feature you don't have: the crown; tap for Premium.
+  Widget _lockedTile(Feature f) => ListTile(
+        leading: Icon(f.icon, color: AppColors.textTertiary),
+        title: Text(f.title, style: AppTextStyles.bodyLarge),
+        subtitle: f.subtitle == null ? null : Text(f.subtitle!, style: AppTextStyles.bodySmallSecondary),
+        trailing: premiumCrown,
+        onTap: () => openPremium(context),
+      );
 
   List<Widget> _libraryItems() => [
           ValueListenableBuilder<bool>(
