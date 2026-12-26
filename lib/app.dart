@@ -1,3 +1,4 @@
+import 'features/collection/quick_access.dart';
 import 'services/task_queue.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,6 +34,8 @@ class _LocalWaveAppState extends ConsumerState<LocalWaveApp> {
       scaffoldMessengerKey: appMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
+      // Collection / tracker in one tap from any page.
+      builder: (context, child) => _showSplash || child == null ? (child ?? const SizedBox()) : QuickCollectionButton(child: child),
       home: _showSplash ? const _SplashScreen() : const PermissionGate(
         child: MainNavigationShell(),
       ),
