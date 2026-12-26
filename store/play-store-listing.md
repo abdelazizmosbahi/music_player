@@ -68,7 +68,7 @@ LocalWave Player plays files you already have. It does not download, stream or p
 - Category: **Music & Audio**
 - Tags (pick up to 5): Music player, Audio player, Lyrics, Equalizer, Offline
 - Email: CONTACT_EMAIL
-- Privacy policy URL: the address where privacy-policy.html is published
+- Privacy policy URL: https://abdelazizmosbahi.github.io/music_player/store/privacy-policy.html
 
 ## In-app product (Monetize > Products > In-app products)
 
@@ -81,7 +81,7 @@ LocalWave Player plays files you already have. It does not download, stream or p
 
 ## App content answers (Policy > App content)
 
-**Privacy policy:** the published URL.
+**Privacy policy:** https://abdelazizmosbahi.github.io/music_player/store/privacy-policy.html
 
 **Ads:** Yes, my app contains ads.
 
