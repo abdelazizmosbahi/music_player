@@ -3,4 +3,4 @@
      audio_service loads its notification button icons and our status-bar icon
      that way, so without this the media notification crashes and never shows. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/audio_service_*,@drawable/notification_icon,@mipmap/ic_launcher" />
+    tools:keep="@drawable/audio_service_*,@drawable/ic_stem_*,@drawable/notification_icon,@mipmap/ic_launcher" />

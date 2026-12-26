@@ -453,7 +453,9 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       ..clear()
       // listen + add (not pipe): pipe() would lock playbackState.
       ..add(p.playbackEventStream.listen(
-        (event) => playbackState.add(_transformEvent(event)),
+        (event) {
+          if (_external == null) playbackState.add(_transformEvent(event));
+        },
         onError: (Object e, StackTrace st) {},
       ))
       ..add(p.positionStream.listen((pos) {
@@ -465,7 +467,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
       ..add(p.durationStream.listen((d) {
         _duration.add(d);
         final item = mediaItem.value;
-        if (d != null && item != null && item.duration != d) {
+        if (_external == null && d != null && item != null && item.duration != d) {
           mediaItem.add(item.copyWith(duration: d));
         }
       }))
@@ -895,7 +897,49 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Re-broadcasts the playback state (e.g. after shuffle/repeat changes).
   void _refreshState() {
+    if (_external != null) return;
     playbackState.add(_transformEvent(_player.playbackEvent));
+  }
+
+  // ─── Something else on the lock screen (the stems) ───
+  ExternalPlayback? _external;
+  bool get hasExternal => _external != null;
+
+  /// [e] plays now: the lock screen and notification show [item] and send
+  /// their buttons to it, until [endExternal].
+  void startExternal(ExternalPlayback e) => _external = e;
+
+  void showExternal({
+    required MediaItem item,
+    required bool playing,
+    required Duration position,
+    required List<MediaControl> controls,
+    List<int> compact = const [0, 1, 2],
+  }) {
+    if (_external == null) return;
+    mediaItem.add(item);
+    playbackState.add(PlaybackState(
+      controls: controls,
+      systemActions: const {MediaAction.seek},
+      androidCompactActionIndices: compact,
+      processingState: AudioProcessingState.ready,
+      playing: playing,
+      updatePosition: position,
+      speed: 1,
+    ));
+  }
+
+  /// Back to the song.
+  void endExternal(ExternalPlayback e) {
+    if (_external != e) return;
+    _external = null;
+    final song = currentSong;
+    if (song != null) {
+      final item = _songToMediaItem(song, lyricLine: _lyricLine);
+      final d = _player.duration;
+      mediaItem.add(d != null ? item.copyWith(duration: d) : item);
+    }
+    _refreshState();
   }
 
   PlaybackState _transformEvent(PlaybackEvent event) {
@@ -1003,7 +1047,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Shows [line] in the media notification / lock screen (null = artist).
   void setLyricLine(String? line) {
-    if (line == _lyricLine) return;
+    if (line == _lyricLine || _external != null) return;
     _lyricLine = line;
     final song = currentSong;
     if (song != null) {
@@ -1157,10 +1201,11 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   // ─── AudioHandler overrides ─────────────────────────────────
 
   @override
-  Future<void> play() => _player.play();
+  Future<void> play() => _external?.play() ?? _player.play();
 
   @override
   Future<void> pause() {
+    if (_external != null) return _external!.pause();
     _cancelCrossfade();
     if (_altHold) {
       _altAbort = true; // a realign was going to start the song again
@@ -1180,6 +1225,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> seek(Duration position) {
+    if (_external != null) return _external!.seek(position);
     PlaybackLog.userSeek();
     PlaybackLog.add('user seek → ${position.inMilliseconds}');
     onUserSeek?.call(currentSong, _player.position, position);
@@ -1190,6 +1236,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
   /// User pressed next: always moves on (repeat-one only loops on completion).
   @override
   Future<void> skipToNext() async {
+    if (_external != null) return _external!.next();
     if (await chapterSkip?.call(true, false) ?? false) return;
     final next = _nextIndex(wrap: true);
     if (next == null) return;
@@ -1199,6 +1246,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> skipToPrevious({bool force = false}) async {
+    if (_external != null) return _external!.previous();
     // [force] (swiping the cover): always go to the previous song.
     if (await chapterSkip?.call(false, force) ?? false) return;
     if (!force && _player.position > const Duration(seconds: 3)) {
@@ -1356,6 +1404,7 @@ class LocalWaveAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
+    if (_external != null && name.startsWith('ext:')) return _external!.custom(name.substring(4));
     switch (name) {
       case 'setShuffleMode':
         final enabled = extras!['enabled'] as bool;
@@ -1449,4 +1498,16 @@ enum TransitionStyle {
   const TransitionStyle(this.label, this.description);
   final String label;
   final String description;
+}
+
+
+/// Something that plays instead of the song for a while (the stems): the
+/// lock screen and notification buttons go to it.
+abstract class ExternalPlayback {
+  Future<void> play();
+  Future<void> pause();
+  Future<void> seek(Duration position);
+  Future<void> next();
+  Future<void> previous();
+  Future<void> custom(String name);
 }

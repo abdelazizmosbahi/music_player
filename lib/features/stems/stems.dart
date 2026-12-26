@@ -1,17 +1,16 @@
-import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_soloud/flutter_soloud.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../data/models/song.dart';
 import '../../providers/media_provider.dart';
 import '../../services/app_features.dart';
 import '../../shared_widgets/album_art_placeholder.dart';
+import 'stems_player.dart';
 
 /// One part of a song (vocals, drums, bass…), or a group of parts mixed
 /// into one file ([parts] = the files in it).
@@ -190,171 +189,36 @@ Future<void> openStems(BuildContext context, WidgetRef ref, Song song, String di
   }
 }
 
-class StemsScreen extends StatefulWidget {
+class StemsScreen extends ConsumerStatefulWidget {
   final Song song;
   final String dir;
   final Duration startAt;
   const StemsScreen({super.key, required this.song, required this.dir, this.startAt = Duration.zero});
 
   @override
-  State<StemsScreen> createState() => _StemsScreenState();
+  ConsumerState<StemsScreen> createState() => _StemsScreenState();
 }
 
-/// Every part plays in one audio engine (SoLoud), streamed from the files
-/// and started together in the same instant: no drift to correct, no
-/// pile of players fighting each other (24 parts stuttered that way).
-class _StemsScreenState extends State<StemsScreen> {
-  final _sl = SoLoud.instance;
-  late final List<Stem> _stems = _ordered(Stems.list(widget.dir));
-  late final List<bool> _on = [for (final _ in _stems) true];
-  final _sources = <AudioSource>[];
-  final _voices = <SoundHandle>[];
-  SoundHandle? _group;
-  int? _solo;
-  bool _ready = false, _playing = false;
-  String? _error;
-  Duration _pos = Duration.zero, _len = Duration.zero;
-  Timer? _tick;
-
-  /// Parts of a kind side by side (vocals, drums, bass…).
-  static List<Stem> _ordered(List<Stem> all) {
-    const order = ['Vocals', 'Backing vocals', 'Drums', 'Bass', 'Keys & synths', 'Guitar', 'FX'];
-    return [...all]..sort((a, b) {
-        final g = order.indexOf(Stem.groupOf(a.label)) - order.indexOf(Stem.groupOf(b.label));
-        return g != 0 ? g : a.label.compareTo(b.label);
-      });
-  }
+/// The stems play in [StemsPlayer] (they go on with the screen locked);
+/// this page shows them and changes them.
+class _StemsScreenState extends ConsumerState<StemsScreen> {
+  final _p = StemsPlayer.instance;
+  Duration? _drag;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _p.addListener(_changed);
+    _p.open(ref.read(audioServiceProvider).handler, widget.song, widget.dir, widget.startAt);
   }
 
-  Future<void> _load() async {
-    try {
-      final sw = Stopwatch()..start();
-      if (!_sl.isInitialized) await _sl.init();
-      // 16 sounds at once by default: songs have up to 24+ parts.
-      if (_sl.getMaxActiveVoiceCount() < _stems.length + 4) _sl.setMaxActiveVoiceCount(min(255, _stems.length + 8));
-      debugPrint('[Stems] init ${sw.elapsedMilliseconds}ms');
-      // Streamed from disk: opens at once, whatever the size.
-      final loaded = await Future.wait([for (final s in _stems) _sl.loadFile(s.path, mode: LoadMode.disk)]);
-      debugPrint('[Stems] loaded ${loaded.length} ${sw.elapsedMilliseconds}ms');
-      _sources.addAll(loaded);
-      for (final src in loaded) {
-        _voices.add(_sl.play(src, paused: true));
-        final l = _sl.getLength(src);
-        if (l > _len) _len = l;
-      }
-      debugPrint('[Stems] voices ${sw.elapsedMilliseconds}ms len $_len');
-      _group = _sl.createVoiceGroup();
-      _sl.addVoicesToGroup(_group!, _voices);
-      debugPrint('[Stems] group ${sw.elapsedMilliseconds}ms');
-      if (widget.startAt > Duration.zero) {
-        for (var i = 0; i < _voices.length; i++) {
-          try {
-            await _sl.seek(_voices[i], widget.startAt);
-          } catch (e) {
-            debugPrint('[Stems] seek ${_stems[i].label} valid=${_sl.getIsValidVoiceHandle(_voices[i])} len=${_sl.getLength(_sources[i])} paused=${_sl.getPause(_voices[i])}: $e');
-          }
-        }
-      }
-      debugPrint('[Stems] seek ${sw.elapsedMilliseconds}ms');
-      if (!mounted) return;
-      setState(() => _ready = true);
-      _play();
-      _tick = Timer.periodic(const Duration(milliseconds: 250), (_) => _update());
-    } catch (e, st) {
-      debugPrint('[Stems] failed: $e\n$st');
-      if (mounted) setState(() => _error = '$e');
-    }
-  }
-
-  void _play() {
-    if (_group == null) return;
-    _sl.setPause(_group!, false); // every part in the same instant
-    setState(() => _playing = true);
-  }
-
-  void _pause() {
-    if (_group == null) return;
-    _sl.setPause(_group!, true);
-    setState(() => _playing = false);
-  }
-
-  Future<void> _seek(Duration d) async {
-    final was = _playing;
-    if (_group != null) _sl.setPause(_group!, true);
-    await Future.wait([for (final v in _voices) _sl.seek(v, d)]);
-    setState(() => _pos = d);
-    if (was) _play();
-  }
-
-  void _update() {
-    if (!mounted || _voices.isEmpty) return;
-    final v = _voices.first;
-    if (!_sl.getIsValidVoiceHandle(v)) {
-      setState(() => _playing = false);
-      return;
-    }
-    final p = _sl.getPosition(v);
-    setState(() => _pos = p);
-    if (_playing && _len > Duration.zero && p >= _len - const Duration(milliseconds: 300)) {
-      _pause();
-      _seek(Duration.zero);
-    }
-  }
-
-  bool _audible(int i) => _solo == null ? _on[i] : _solo == i;
-
-  void _apply() {
-    for (var i = 0; i < _voices.length; i++) {
-      // A short fade: no click when a part comes in or goes out.
-      _sl.fadeVolume(_voices[i], _audible(i) ? 1 : 0, const Duration(milliseconds: 40));
-    }
-    setState(() {});
-  }
-
-  void _toggle(int i) {
-    if (_solo != null) {
-      _solo = null;
-    } else {
-      _on[i] = !_on[i];
-    }
-    _apply();
-  }
-
-  void _soloIt(int i) {
-    _solo = _solo == i ? null : i;
-    _apply();
-  }
-
-  /// Karaoke and a cappella in one tap.
-  void _preset(bool vocals) {
-    _solo = null;
-    for (var i = 0; i < _stems.length; i++) {
-      _on[i] = _stems[i].isVocal == vocals;
-    }
-    _apply();
+  void _changed() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    _tick?.cancel();
-    final sl = _sl;
-    final voices = [..._voices], sources = [..._sources], group = _group;
-    () async {
-      try {
-        for (final v in voices) {
-          await sl.stop(v);
-        }
-        if (group != null) sl.destroyVoiceGroup(group);
-        for (final s in sources) {
-          await sl.disposeSource(s);
-        }
-      } catch (_) {}
-    }();
+    _p.removeListener(_changed);
     super.dispose();
   }
 
@@ -362,36 +226,41 @@ class _StemsScreenState extends State<StemsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = _p;
     final size = min(MediaQuery.of(context).size.width - 32, 380.0);
-    final hasVocals = _stems.any((s) => s.isVocal) && _stems.any((s) => !s.isVocal);
-    final many = _stems.length > 8;
+    final stems = p.stems;
+    final hasVocals = stems.any((s) => s.isVocal) && stems.any((s) => !s.isVocal);
+    final many = stems.length > 8;
+    final pos = _drag ?? p.position;
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) Navigator.of(context).pop(_ready ? _pos : null);
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final at = await p.close();
+        if (context.mounted) Navigator.of(context).pop(at);
       },
       child: Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(
           backgroundColor: AppColors.background,
-          title: Text('${widget.song.title} · ${_stems.length} stems', maxLines: 1, overflow: TextOverflow.ellipsis),
+          title: Text('${widget.song.title} · ${stems.length} stems', maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
-        body: _error != null
-            ? Center(child: Text("Couldn't open the stems: $_error", textAlign: TextAlign.center))
-            : _stems.isEmpty
-            ? const Center(child: Text('No audio files in this stems folder'))
+        body: p.error != null
+            ? Center(child: Text("Couldn't open the stems: ${p.error}", textAlign: TextAlign.center))
+            : stems.isEmpty
+            ? const Center(child: CircularProgressIndicator(color: AppColors.accent))
             : ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
                 Center(
                   child: SizedBox.square(
                     dimension: size,
                     child: _StemRing(
-                      stems: _stems,
-                      audible: _audible,
-                      solo: _solo,
-                      onTap: _toggle,
-                      onLongPress: _soloIt,
+                      stems: stems,
+                      audible: p.audible,
+                      solo: p.solo,
+                      onTap: p.toggle,
+                      onLongPress: p.soloIt,
                       center: GestureDetector(
-                        onTap: !_ready ? null : (_playing ? _pause : _play),
+                        onTap: !p.ready ? null : (p.playing ? p.pause : p.play),
                         child: Stack(alignment: Alignment.center, children: [
                           AlbumArtPlaceholder(
                               size: size * 0.46,
@@ -402,8 +271,8 @@ class _StemsScreenState extends State<StemsScreen> {
                             width: 64,
                             height: 64,
                             decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                            child: _ready
-                                ? Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 40)
+                            child: p.ready
+                                ? Icon(p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 40)
                                 : const Padding(padding: EdgeInsets.all(18), child: CircularProgressIndicator(strokeWidth: 2.5)),
                           ),
                         ]),
@@ -416,48 +285,56 @@ class _StemsScreenState extends State<StemsScreen> {
                     textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 12)),
                 const SizedBox(height: 8),
                 Slider(
-                  value: _pos.inMilliseconds.clamp(0, max(1, _len.inMilliseconds)).toDouble(),
-                  max: max(1, _len.inMilliseconds).toDouble(),
-                  onChanged: _ready ? (v) => setState(() => _pos = Duration(milliseconds: v.round())) : null,
-                  onChangeEnd: _ready ? (v) => _seek(Duration(milliseconds: v.round())) : null,
+                  value: pos.inMilliseconds.clamp(0, max(1, p.len.inMilliseconds)).toDouble(),
+                  max: max(1, p.len.inMilliseconds).toDouble(),
+                  onChanged: p.ready ? (v) => setState(() => _drag = Duration(milliseconds: v.round())) : null,
+                  onChangeEnd: p.ready
+                      ? (v) async {
+                          await p.seek(Duration(milliseconds: v.round()));
+                          _drag = null;
+                        }
+                      : null,
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Text(_t(_pos), style: const TextStyle(color: Colors.white60)),
-                    Text(_t(_len), style: const TextStyle(color: Colors.white60)),
+                    Text(_t(pos), style: const TextStyle(color: Colors.white60)),
+                    Text(_t(p.len), style: const TextStyle(color: Colors.white60)),
                   ]),
                 ),
                 const SizedBox(height: 10),
                 Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
-                  ActionChip(
-                    avatar: const Icon(Icons.all_inclusive_rounded, size: 18),
-                    label: const Text('Everything'),
-                    onPressed: () {
-                      _solo = null;
-                      _on.fillRange(0, _on.length, true);
-                      _apply();
-                    },
-                  ),
+                  ActionChip(avatar: const Icon(Icons.all_inclusive_rounded, size: 18), label: const Text('Everything'), onPressed: p.everything),
                   if (hasVocals) ...[
-                    ActionChip(avatar: const Icon(Icons.mic_off_rounded, size: 18), label: const Text('No vocals'), onPressed: () => _preset(false)),
-                    ActionChip(avatar: const Icon(Icons.mic_rounded, size: 18), label: const Text('Vocals only'), onPressed: () => _preset(true)),
+                    ActionChip(avatar: const Icon(Icons.mic_off_rounded, size: 18), label: const Text('No vocals'), onPressed: () => p.preset(false)),
+                    ActionChip(avatar: const Icon(Icons.mic_rounded, size: 18), label: const Text('Vocals only'), onPressed: () => p.preset(true)),
                   ],
+                  // Your mix plays again from the start, like repeat on a song.
+                  FilterChip(
+                    avatar: Icon(p.repeat ? Icons.repeat_one_rounded : Icons.repeat_rounded, size: 18),
+                    label: Text(p.repeat ? 'Repeat on' : 'Repeat'),
+                    selected: p.repeat,
+                    showCheckmark: false,
+                    onSelected: p.setRepeat,
+                  ),
                 ]),
+                const SizedBox(height: 8),
+                const Text('Keeps playing with the screen locked: ⏮ ⏭ there hear each part alone in turn',
+                    textAlign: TextAlign.center, style: TextStyle(color: Colors.white38, fontSize: 11)),
                 // Many parts: every one by its full name too.
                 if (many) ...[
                   const SizedBox(height: 16),
                   Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
-                    for (var i = 0; i < _stems.length; i++)
+                    for (var i = 0; i < stems.length; i++)
                       GestureDetector(
-                        onLongPress: () => _soloIt(i),
+                        onLongPress: () => p.soloIt(i),
                         child: FilterChip(
-                          avatar: Icon(_stems[i].icon, size: 16),
-                          label: Text(_stems[i].label),
-                          selected: _audible(i),
+                          avatar: Icon(stems[i].icon, size: 16),
+                          label: Text(stems[i].label),
+                          selected: p.audible(i),
                           showCheckmark: false,
-                          selectedColor: _solo == i ? Colors.white : _stems[i].color.withValues(alpha: 0.35),
-                          onSelected: (_) => _toggle(i),
+                          selectedColor: p.solo == i ? Colors.white : stems[i].color.withValues(alpha: 0.35),
+                          onSelected: (_) => p.toggle(i),
                           visualDensity: VisualDensity.compact,
                         ),
                       ),
