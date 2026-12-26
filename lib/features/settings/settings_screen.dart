@@ -209,7 +209,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
 
-          if (Platform.isAndroid)
+          // Not in LocalWave Player: Google Play restricts the battery-optimization request.
+          if (false)
           FutureBuilder<bool>(
             future: Permission.ignoreBatteryOptimizations.isGranted,
             builder: (context, snap) {
@@ -433,7 +434,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         value: s.dataSaver,
         onChanged: (v) => n.update(s.copyWith(dataSaver: v)),
       ),
-      if (Platform.isAndroid)
+      // Android 11+ asks per file: no "All files access" switch in LocalWave Player.
+      if (false)
       FutureBuilder<bool>(
         future: LyricsService.instance.hasFileWriteAccess(),
         builder: (context, snap) {

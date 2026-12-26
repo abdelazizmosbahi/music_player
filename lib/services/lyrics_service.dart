@@ -201,7 +201,7 @@ class LyricsService {
   Future<bool> hasFileWriteAccess() async {
     if (!Platform.isAndroid) return false;
     final sdk = await NativeBridge.sdkInt();
-    if (sdk >= 30) return Permission.manageExternalStorage.isGranted;
+    if (sdk >= 30) return true; // Android asks the user per file (LocalWave Player has no "All files access")
     return Permission.storage.isGranted;
   }
 
@@ -209,9 +209,7 @@ class LyricsService {
   Future<bool> requestFileWriteAccess() async {
     if (!Platform.isAndroid) return false;
     final sdk = await NativeBridge.sdkInt();
-    if (sdk >= 30) {
-      return (await Permission.manageExternalStorage.request()).isGranted;
-    }
+    if (sdk >= 30) return true;
     return (await Permission.storage.request()).isGranted;
   }
 
@@ -234,7 +232,7 @@ class LyricsService {
 
     if (canWrite) {
       try {
-        await NativeBridge.writeEmbeddedLyrics(song.filePath, text);
+        await NativeBridge.writeEmbeddedLyrics(song.filePath, text, id: song.id);
         await _deleteAppStorage(song.id);
         _cache[song.id] = text.isEmpty
             ? LyricsData.empty

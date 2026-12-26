@@ -10,7 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Not in LocalWave Player: Google Play restricts it (removed even if a library adds it). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
 
     <!-- Full-screen player over the lock screen (start activity from background) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -28,8 +29,9 @@
     <!-- Writing lyrics into the music files' tags -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
-        tools:ignore="ScopedStorage" />
+    <!-- No "All files access" in LocalWave Player (Google Play rarely allows it for
+         music players): Android 11+ asks the user per file instead. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
 
     <application
         android:label="${appLabel}"

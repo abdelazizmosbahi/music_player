@@ -20,8 +20,8 @@ class NativeBridge {
 
   /// Writes (or clears, when [lyrics] is empty) the lyrics tag of an audio file.
   /// Throws a [PlatformException] with a readable message on failure.
-  static Future<void> writeEmbeddedLyrics(String filePath, String lyrics) async {
-    await _channel.invokeMethod<bool>('writeLyrics', {'path': filePath, 'lyrics': lyrics});
+  static Future<void> writeEmbeddedLyrics(String filePath, String lyrics, {String? id}) async {
+    await _channel.invokeMethod<bool>('writeLyrics', {'path': filePath, 'lyrics': lyrics, 'id': id});
   }
 
   /// Allows the current activity to be displayed on top of the lock screen.
@@ -126,8 +126,10 @@ class NativeBridge {
     String? version,
     String? artPath,
     bool removeArt = false,
+    String? id, // the song's media id: Android asks the user to allow the change
   }) async {
     await _channel.invokeMethod<bool>('writeTags', {
+      'id': id,
       'removeArt': removeArt,
       'path': filePath,
       'title': title,
@@ -139,6 +141,10 @@ class NativeBridge {
       'artPath': artPath,
     });
   }
+
+  /// One Android dialog to allow changing all these songs (before a batch).
+  static Future<bool> requestWrite(List<String> ids) async =>
+      await _channel.invokeMethod<bool>('requestWrite', {'ids': ids}) ?? false;
 
   /// Lengths in ms of audio files (-1 = unreadable), for files Android's
   /// index has no duration for.

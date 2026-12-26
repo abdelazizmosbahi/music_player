@@ -142,6 +142,8 @@ const removedFeatures = {
   Feature.bpVersions, Feature.linerNotes, Feature.songStories, Feature.geniusAbout,
   // Found through Genius, and plays YouTube muted under your file (against its terms).
   Feature.musicVideos,
+  // Downloading songs: a review risk on Google Play.
+  Feature.downloads,
 };
 
 class AppFeatures extends StateNotifier<Map<Feature, bool>> {

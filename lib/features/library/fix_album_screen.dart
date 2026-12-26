@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../../services/native_bridge.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/duration_formatter.dart';
@@ -246,6 +247,8 @@ class _FixAlbumScreenState extends ConsumerState<FixAlbumScreen> {
     final art = _cover ? await SongInfoLookup.downloadArtwork(_album!.cover) : null;
     final edits = {for (final s in todo) s.id: _edited(s)};
     var inFiles = 0;
+    // One Android dialog to allow changing all of them.
+    if (!await NativeBridge.requestWrite([for (final x in todo) x.id])) return;
     TaskQueue.instance.run<Song>(
       'Fixing album',
       todo,

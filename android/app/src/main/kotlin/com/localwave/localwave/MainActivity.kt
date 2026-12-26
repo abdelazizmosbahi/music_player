@@ -116,9 +116,60 @@ class MainActivity : AudioServiceActivity() {
     private var speechResult: MethodChannel.Result? = null
     private val SPEECH_REQUEST = 4711
 
+    // ─── Android 11+ without "All files access" (LocalWave Player) ───
+    // To change a song file the user approves it in Android's own dialog
+    // (once per file, or once for a whole batch). Approved files stay
+    // writable for the rest of the session.
+    private val GRANT_REQUEST = 4712
+    private var grantCallback: ((Boolean) -> Unit)? = null
+    private val granted = HashSet<android.net.Uri>()
+
+    private fun needsGrant(): Boolean =
+        Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()
+
+    private fun audioUri(id: Long): android.net.Uri =
+        android.content.ContentUris.withAppendedId(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+
+    /** Asks the user to let LocalWave change (or, with [delete], delete) these songs. Main thread. */
+    private fun askGrant(ids: List<Long>, delete: Boolean, cb: (Boolean) -> Unit) {
+        if (!needsGrant()) { cb(true); return }
+        val uris = ids.map { audioUri(it) }.filter { delete || it !in granted }
+        if (uris.isEmpty()) { cb(true); return }
+        if (grantCallback != null) { cb(false); return }
+        try {
+            val pi = if (delete) android.provider.MediaStore.createDeleteRequest(contentResolver, uris)
+                     else android.provider.MediaStore.createWriteRequest(contentResolver, uris)
+            grantCallback = { ok -> if (ok && !delete) granted.addAll(uris); cb(ok) }
+            @Suppress("DEPRECATION")
+            startIntentSenderForResult(pi.intentSender, GRANT_REQUEST, null, 0, 0, 0)
+        } catch (e: Throwable) {
+            grantCallback = null
+            cb(false)
+        }
+    }
+
+    /** Writes [edited] (a changed copy) over the song through Android's media library. */
+    private fun writeBack(id: Long, edited: File) {
+        contentResolver.openOutputStream(audioUri(id), "wt")!!.use { out -> edited.inputStream().use { it.copyTo(out) } }
+    }
+
+    /** A working copy of [file] in the cache, for tag editing without direct write access. */
+    private fun workCopy(file: File): File {
+        val dir = File(cacheDir, "tag_edit").apply { mkdirs() }
+        val copy = File(dir, file.name)
+        file.copyTo(copy, overwrite = true)
+        return copy
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == GRANT_REQUEST) {
+            val cb = grantCallback
+            grantCallback = null
+            cb?.invoke(resultCode == RESULT_OK)
+            return
+        }
         if (requestCode != SPEECH_REQUEST) return
         val texts = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
         speechResult?.success(if (resultCode == RESULT_OK) texts else null)
@@ -332,6 +383,12 @@ class MainActivity : AudioServiceActivity() {
                         result.success(null)
                     }
 
+                    // Before a batch (moving many songs): one dialog for all of them.
+                    "requestWrite" -> {
+                        val ids = (call.argument<List<String>>("ids") ?: emptyList()).mapNotNull { it.toLongOrNull() }
+                        askGrant(ids, false) { ok -> result.success(ok) }
+                    }
+
                     "writeTags" -> {
                         val path = call.argument<String>("path")
                         if (path == null) { result.error("BAD_ARGS", "Missing path", null); return@setMethodCallHandler }
@@ -346,10 +403,16 @@ class MainActivity : AudioServiceActivity() {
                         )
                         val artPath = call.argument<String>("artPath")
                         val removeArt = call.argument<Boolean>("removeArt") == true
+                        val songId = call.argument<String>("id")?.toLongOrNull()
+                        askGrant(listOfNotNull(songId), false) { allowed ->
+                        if (!allowed) { result.error("WRITE_FAILED", "Not allowed to change this file", null); return@askGrant }
                         io.execute {
                             try {
-                                val file = File(path)
-                                if (!file.canWrite()) throw SecurityException("Can't write to this file")
+                                val real = File(path)
+                                // No direct access: edit a copy, then write it back through Android.
+                                val viaCopy = !real.canWrite() && songId != null
+                                if (!viaCopy && !real.canWrite()) throw SecurityException("Can't write to this file")
+                                val file = if (viaCopy) workCopy(real) else real
                                 val audio = AudioFileIO.read(file)
                                 val tag = audio.tagOrCreateAndSetDefault
                                 for ((key, value) in fields) {
@@ -370,6 +433,7 @@ class MainActivity : AudioServiceActivity() {
                                     val now = back?.getFirst(key) ?: ""
                                     if (now.trim() != value.trim()) throw IllegalStateException("The file didn't keep the new info")
                                 }
+                                if (viaCopy) { writeBack(songId!!, file); file.delete() }
                                 // Refresh Android's media index so every app sees the new info.
                                 MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
                                 main.post { result.success(true) }
@@ -377,6 +441,7 @@ class MainActivity : AudioServiceActivity() {
                                 val msg = e.message ?: e.javaClass.simpleName
                                 main.post { result.error("WRITE_FAILED", msg, null) }
                             }
+                        }
                         }
                     }
 
@@ -442,10 +507,15 @@ class MainActivity : AudioServiceActivity() {
                         val path = call.argument<String>("path")
                         val lyrics = call.argument<String>("lyrics") ?: ""
                         if (path == null) { result.error("BAD_ARGS", "Missing path", null); return@setMethodCallHandler }
+                        val songId = call.argument<String>("id")?.toLongOrNull()
+                        askGrant(listOfNotNull(songId), false) { allowed ->
+                        if (!allowed) { result.error("WRITE_FAILED", "Not allowed to change this file", null); return@askGrant }
                         io.execute {
                             try {
-                                val file = File(path)
-                                if (!file.canWrite()) throw SecurityException("Can't write to this file")
+                                val real = File(path)
+                                val viaCopy = !real.canWrite() && songId != null
+                                if (!viaCopy && !real.canWrite()) throw SecurityException("Can't write to this file")
+                                val file = if (viaCopy) workCopy(real) else real
                                 val audio = AudioFileIO.read(file)
                                 val tag = audio.tagOrCreateAndSetDefault
                                 if (lyrics.isBlank()) {
@@ -454,12 +524,14 @@ class MainActivity : AudioServiceActivity() {
                                     tag.setField(FieldKey.LYRICS, lyrics)
                                 }
                                 audio.commit()
+                                if (viaCopy) { writeBack(songId!!, file); file.delete() }
                                 MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
                                 main.post { result.success(true) }
                             } catch (e: Throwable) {
                                 val msg = e.message ?: e.javaClass.simpleName
                                 main.post { result.error("WRITE_FAILED", msg, null) }
                             }
+                        }
                         }
                     }
 
@@ -631,6 +703,15 @@ class MainActivity : AudioServiceActivity() {
                         val id = call.argument<String>("id")?.toLongOrNull()
                         val path = call.argument<String>("path")
                         if (path == null) { result.error("BAD_ARGS", "Missing path", null); return@setMethodCallHandler }
+                        if (needsGrant() && id != null && audioUri(id) !in granted && !File(path).canWrite()) {
+                            // Android asks the user and deletes it itself.
+                            askGrant(listOf(id), true) { ok ->
+                                if (!ok) { result.error("DELETE_FAILED", "Not deleted", null); return@askGrant }
+                                MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
+                                result.success(true)
+                            }
+                            return@setMethodCallHandler
+                        }
                         io.execute {
                             try {
                                 val file = File(path)
@@ -657,6 +738,8 @@ class MainActivity : AudioServiceActivity() {
                         val path = call.argument<String>("path")
                         val newName = call.argument<String>("name")
                         if (path == null || newName.isNullOrBlank()) { result.error("BAD_ARGS", "Missing path or name", null); return@setMethodCallHandler }
+                        askGrant(listOfNotNull(id), false) { allowed ->
+                        if (!allowed) { result.error("WRITE_FAILED", "Not allowed to change this file", null); return@askGrant }
                         io.execute {
                             try {
                                 val file = File(path)
@@ -680,6 +763,7 @@ class MainActivity : AudioServiceActivity() {
                                             (target.exists() && target.path.equals(file.path, ignoreCase = true))
                                     } catch (_: Throwable) {}
                                 }
+                                if (!done && needsGrant()) throw IllegalStateException("Android didn't allow renaming this file")
                                 if (!done) {
                                     if (!file.renameTo(target)) throw SecurityException("Can't rename this file")
                                     val latch = java.util.concurrent.CountDownLatch(1)
@@ -697,6 +781,7 @@ class MainActivity : AudioServiceActivity() {
                                 val msg = e.message ?: e.javaClass.simpleName
                                 main.post { result.error("RENAME_FAILED", msg, null) }
                             }
+                        }
                         }
                     }
 
@@ -785,6 +870,8 @@ class MainActivity : AudioServiceActivity() {
                         val path = call.argument<String>("path")
                         val folder = call.argument<String>("folder")
                         if (path == null || folder.isNullOrBlank()) { result.error("BAD_ARGS", "Missing path or folder", null); return@setMethodCallHandler }
+                        askGrant(listOfNotNull(id), false) { allowed ->
+                        if (!allowed) { result.error("WRITE_FAILED", "Not allowed to change this file", null); return@askGrant }
                         io.execute {
                             try {
                                 val file = File(path)
@@ -815,6 +902,9 @@ class MainActivity : AudioServiceActivity() {
                                         done = target.exists() && !file.exists()
                                     } catch (_: Throwable) {}
                                 }
+                                if (!done && needsGrant()) {
+                                    throw IllegalStateException("Android only lets apps move songs into folders like Music, Download, Podcasts or Ringtones")
+                                }
                                 if (!done) {
                                     if (!file.renameTo(target)) {
                                         // Other storage (SD card): copy, then delete the original.
@@ -836,6 +926,7 @@ class MainActivity : AudioServiceActivity() {
                                 val msg = e.message ?: e.javaClass.simpleName
                                 main.post { result.error("MOVE_FAILED", msg, null) }
                             }
+                        }
                         }
                     }
 

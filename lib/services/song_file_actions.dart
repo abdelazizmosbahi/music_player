@@ -71,6 +71,7 @@ Future<String> saveSongEdits(WidgetRef ref, Song song, Song updated, {String? ne
     if (!await ensureMusicFileAccess()) return 'in the app only (no permission to edit music files)';
     await NativeBridge.writeTags(
       song.filePath,
+      id: song.id,
       title: changed(saved.title, song.title),
       artist: changed(saved.artist, song.artist),
       album: changed(saved.album, song.album),
@@ -238,6 +239,7 @@ Future<String> restoreOriginalInfo(WidgetRef ref, Song song) async {
     } else {
       await NativeBridge.writeTags(
         song.filePath,
+        id: song.id,
         title: tag(saved.title),
         artist: tag(saved.artist),
         album: tag(saved.album),
@@ -302,6 +304,8 @@ Future<int> confirmAndDeleteSongs(BuildContext context, WidgetRef ref, List<Song
     messenger?.showSnackBar(const SnackBar(content: Text('LocalWave needs "All files access" to delete songs')));
     return 0;
   }
+    // One Android dialog to allow changing all of them.
+  if (!await NativeBridge.requestWrite([for (final x in songs) x.id])) return 0;
   TaskQueue.instance.run<Song>(
     'Deleting songs',
     songs,

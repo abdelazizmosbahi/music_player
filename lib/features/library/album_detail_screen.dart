@@ -10,6 +10,7 @@ import '../../services/song_file_actions.dart';
 import '../playlists/add_to_playlist_sheet.dart';
 import '../../shared_widgets/mini_player.dart';
 import 'package:flutter/material.dart';
+import '../../services/native_bridge.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../core/theme/app_colors.dart';
@@ -217,6 +218,8 @@ class AlbumDetailScreen extends ConsumerWidget {
     }
     // Saved in the background: browse and play meanwhile.
     var inFiles = 0;
+    // One Android dialog to allow changing all of them.
+    if (!await NativeBridge.requestWrite([for (final x in todo) x.id])) return;
     TaskQueue.instance.run<Song>(
       'Saving album',
       todo,
@@ -262,6 +265,8 @@ class AlbumDetailScreen extends ConsumerWidget {
     );
     if (ok != true || !context.mounted) return;
     var inFiles = 0;
+    // One Android dialog to allow changing all of them.
+    if (!await NativeBridge.requestWrite([for (final x in songs) x.id])) return;
     TaskQueue.instance.run<Song>(
       'Saving album cover',
       songs,

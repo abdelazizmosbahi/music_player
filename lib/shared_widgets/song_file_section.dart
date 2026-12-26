@@ -66,6 +66,8 @@ Future<int> moveSongsToFolder(BuildContext context, WidgetRef ref, List<Song> so
     return 0;
   }
   final where = folder.replaceFirst('/storage/emulated/0', 'Internal storage');
+    // One Android dialog to allow changing all of them.
+  if (!await NativeBridge.requestWrite([for (final x in todo) x.id])) return 0;
   TaskQueue.instance.run<Song>(
     'Moving songs',
     todo,
