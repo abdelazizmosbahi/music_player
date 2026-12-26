@@ -1,3 +1,4 @@
+import '../../services/ads.dart';
 import '../../services/premium.dart';
 import '../premium/premium_screen.dart';
 import '../lyrics/lyric_scenes.dart' show calmLyricEffects, setCalmLyricEffects;
@@ -101,6 +102,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ),
+        ),
+        // Where the law asks for it (EU, UK…): change your ad consent.
+        FutureBuilder<bool>(
+          future: Ads.privacyOptionsNeeded(),
+          builder: (context, snap) => snap.data == true
+              ? ListTile(
+                  leading: const Icon(Icons.privacy_tip_outlined),
+                  title: Text('Ad privacy choices', style: AppTextStyles.bodyLarge),
+                  onTap: Ads.showPrivacyOptions,
+                )
+              : const SizedBox.shrink(),
         ),
         // One switch: Simple (library, player, lyrics, playlists) or Full.
         Padding(

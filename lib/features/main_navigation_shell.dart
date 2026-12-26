@@ -1,3 +1,4 @@
+import '../services/ads.dart';
 import '../providers/media_provider.dart';
 import '../services/auto_rescan.dart';
 import '../services/backup_service.dart';
@@ -91,10 +92,14 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+        // The one banner (Home / Search / Library only; none with Premium).
+        const AdBanner(),
+        NavigationBar(
         selectedIndex: currentIndex,
         onDestinationSelected: (index) {
           ref.read(currentIndexProvider.notifier).state = index;
+          Ads.maybeFullScreen();
         },
         destinations: const [
           NavigationDestination(
@@ -114,6 +119,7 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
           ),
         ],
       ),
+      ]),
     ),
     );
   }
