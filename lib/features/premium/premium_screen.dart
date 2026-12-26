@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../services/app_features.dart';
 import '../../services/premium.dart';
+import '../../services/premium_store.dart';
 
 /// The crown on a locked feature.
 const premiumCrown = Icon(Icons.workspace_premium_rounded, color: Color(0xFFFFC94D), size: 20);
@@ -23,7 +25,13 @@ class PremiumScreen extends StatelessWidget {
       body: ValueListenableBuilder<bool>(
         valueListenable: Premium.active,
         builder: (context, has, _) => ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 40), children: [
-          const Center(child: Icon(Icons.workspace_premium_rounded, color: Color(0xFFFFC94D), size: 72)),
+          Center(
+            child: GestureDetector(
+              // Test builds only: hold the crown to switch Premium on/off.
+              onLongPress: kDebugMode ? () => Premium.set(!has) : null,
+              child: const Icon(Icons.workspace_premium_rounded, color: Color(0xFFFFC94D), size: 72),
+            ),
+          ),
           const SizedBox(height: 8),
           Text(has ? 'You have Premium. Thank you!' : 'LocalWave Player Premium',
               textAlign: TextAlign.center, style: AppTextStyles.headingMedium),
@@ -58,17 +66,5 @@ class PremiumScreen extends StatelessWidget {
         ]),
       ),
     );
-  }
-}
-
-/// Google Play Billing (wired in the next step).
-class PremiumStore {
-  static final price = ValueNotifier<String?>(null);
-  static Future<void> buy(BuildContext context) async {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Buying opens Google Play (coming soon)')));
-  }
-
-  static Future<void> restore(BuildContext context) async {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Restoring asks Google Play (coming soon)')));
   }
 }

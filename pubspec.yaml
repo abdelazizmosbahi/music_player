@@ -53,6 +53,8 @@ dependencies:
   youtube_player_iframe: 6.0.2
   url_launcher: ^6.3.3
   flutter_soloud: ^5.6.1
+  in_app_purchase: ^3.3.2
+  in_app_purchase_android: ^0.5.5
 
 dev_dependencies:
   flutter_test:

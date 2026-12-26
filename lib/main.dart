@@ -1,3 +1,4 @@
+import 'services/premium_store.dart';
 import 'features/instrumental/instrumental.dart';
 import 'features/era/era_mode.dart';
 import 'features/versions/versions.dart';
@@ -90,6 +91,8 @@ Future<void> main() async {
 
   // Initialize audio service AFTER the first frame renders.
   _initAudioService();
+  // Premium: what this Google account owns.
+  unawaited(PremiumStore.init());
 }
 
 Future<void> _initAudioService() async {
